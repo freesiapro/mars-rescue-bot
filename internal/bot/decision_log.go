@@ -16,6 +16,7 @@ const (
 	DecisionAlerted              = "alerted"
 	DecisionPairedSilent         = "paired_silent"
 	DecisionAdjacentRepeatExempt = "adjacent_repeat_exempt"
+	DecisionDuplicateDelivery    = "duplicate_delivery"
 	DecisionShortTextSkipped     = "short_text_skipped"
 	DecisionRepeatedCharSkipped  = "repeated_char_skipped"
 	DecisionMentionOnly          = "mention_only"

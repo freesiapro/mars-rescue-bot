@@ -197,20 +197,20 @@ func TestGetTopRescuersCountsRepeatOccurrences(t *testing.T) {
 		}
 	}
 
-	createRecord := func(chat int64, key string, msgID int) *models.ForwardRecord {
+	createRecord := func(chat int64, key string, msgID, count int) *models.ForwardRecord {
 		t.Helper()
-		rec := &models.ForwardRecord{ChatID: chat, ContentKey: key, FirstTargetMsgID: msgID}
+		rec := &models.ForwardRecord{ChatID: chat, ContentKey: key, FirstTargetMsgID: msgID, ForwardCount: count}
 		if err := r.db.Create(rec).Error; err != nil {
 			t.Fatalf("create record %q: %v", key, err)
 		}
 		return rec
 	}
 
-	rec1 := createRecord(chatID, "k1", 10)
-	rec2 := createRecord(chatID, "k2", 20)
-	rec3 := createRecord(chatID, "k3", 30)
-	oldRec := createRecord(chatID, "old", 40)
-	otherChatRec := createRecord(-200, "other", 50)
+	rec1 := createRecord(chatID, "k1", 10, 3)
+	rec2 := createRecord(chatID, "k2", 20, 3)
+	rec3 := createRecord(chatID, "k3", 30, 1)
+	oldRec := createRecord(chatID, "old", 40, 2)
+	otherChatRec := createRecord(-200, "other", 50, 2)
 
 	mustCreateLog := func(recID uint64, senderID int64, targetMsgID int, at time.Time) {
 		t.Helper()
@@ -274,11 +274,11 @@ func TestCountUserOccurrencesAndLastOccurrence(t *testing.T) {
 	const chatID = int64(-100)
 	now := time.Now()
 
-	rec := &models.ForwardRecord{ChatID: chatID, ContentKey: "k", FirstTargetMsgID: 1}
+	rec := &models.ForwardRecord{ChatID: chatID, ContentKey: "k", FirstTargetMsgID: 1, ForwardCount: 4}
 	if err := r.db.Create(rec).Error; err != nil {
 		t.Fatalf("create record: %v", err)
 	}
-	otherChatRec := &models.ForwardRecord{ChatID: -200, ContentKey: "k", FirstTargetMsgID: 2}
+	otherChatRec := &models.ForwardRecord{ChatID: -200, ContentKey: "k", FirstTargetMsgID: 2, ForwardCount: 2}
 	if err := r.db.Create(otherChatRec).Error; err != nil {
 		t.Fatalf("create other chat record: %v", err)
 	}
@@ -398,7 +398,7 @@ func TestRankTimeWindowUsesAbsoluteTime(t *testing.T) {
 	loc := time.FixedZone("CST", 8*60*60)
 	since := time.Date(2026, 11, 2, 0, 0, 0, 0, loc)
 
-	rec := &models.ForwardRecord{ChatID: chatID, ContentKey: "tz", FirstTargetMsgID: 1}
+	rec := &models.ForwardRecord{ChatID: chatID, ContentKey: "tz", FirstTargetMsgID: 1, ForwardCount: 3}
 	if err := r.db.Create(rec).Error; err != nil {
 		t.Fatalf("create record: %v", err)
 	}
