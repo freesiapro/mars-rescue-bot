@@ -17,7 +17,7 @@ import (
 // 汉字/假名/韩文每字 1 分，拉丁单词每个 2 分，其他文字每字母 1 分；URL 不计分。
 const DefaultMinScore = 10
 
-var urlPattern = regexp.MustCompile(`(?i)https?://[^\s<>"']+`)
+var urlPattern = regexp.MustCompile(`(?i)https?://[^\s<>"'，。；：！？、（）【】「」『』《》“”‘’]+`)
 
 const urlTrailingPunct = ".,;:!?)]}，。；：！？、）】」』"
 
@@ -26,10 +26,9 @@ const urlTrailingPunct = ".,;:!?)]}，。；：！？、）】」』"
 //   - 去除零宽字符、变体选择符和软连字符；
 //   - 折叠空白；
 //   - 非 URL 部分做 ASCII 大小写折叠并去除标点/符号；
-//   - URL 只规范化 scheme/host、默认端口、fragment、末尾斜杠和追踪参数。
+//   - URL 交由 CanonicalizeURL 规范化。
 func Normalize(input string) string {
-	s := norm.NFKC.String(input)
-	s = stripInvisible(s)
+	s := stripInvisible(input)
 	s = collapseSpaces(s)
 
 	var b strings.Builder
@@ -37,7 +36,7 @@ func Normalize(input string) string {
 	for _, loc := range urlPattern.FindAllStringIndex(s, -1) {
 		b.WriteString(normalizePlain(s[last:loc[0]]))
 		raw := strings.TrimRight(s[loc[0]:loc[1]], urlTrailingPunct)
-		if canonical, ok := canonicalURL(raw); ok {
+		if canonical, ok := CanonicalizeURL(raw); ok {
 			b.WriteString(" ")
 			b.WriteString(canonical)
 			b.WriteString(" ")
@@ -129,8 +128,56 @@ func IsRepeatedSingleRune(normalized string) bool {
 	return found
 }
 
+// IsRepeatedSpam 报告归一化文本是否属于无意义重复刷屏：
+//  1. 忽略空白后全部由同一个字符重复组成（如 "6 6 6 6 6"、"哈哈哈 哈哈哈 哈"）；
+//  2. 按空白分词后包含至少 2 个词且所有词完全相同（如 "ha ha ha ha ha"、"收到 收到 收到 收到"）；
+//  3. 忽略空白后整串由长度为 1–3 个字符的短单元严格重复至少 3 次构成（如 "笑死笑死笑死笑死笑死"、"hahahahaha"）。
+func IsRepeatedSpam(normalized string) bool {
+	if IsRepeatedSingleRune(normalized) {
+		return true
+	}
+	fields := strings.Fields(normalized)
+	if len(fields) == 0 {
+		return false
+	}
+	if len(fields) >= 2 {
+		allSame := true
+		for _, f := range fields[1:] {
+			if f != fields[0] {
+				allSame = false
+				break
+			}
+		}
+		if allSame {
+			return true
+		}
+	}
+
+	compact := strings.Join(fields, "")
+	runes := []rune(compact)
+	if len(runes) == 0 {
+		return false
+	}
+	for unitLen := 1; unitLen <= 3; unitLen++ {
+		if len(runes) < unitLen*3 || len(runes)%unitLen != 0 {
+			continue
+		}
+		matched := true
+		for i := unitLen; i < len(runes); i++ {
+			if runes[i] != runes[i%unitLen] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
 func normalizePlain(s string) string {
-	s = asciiLower(s)
+	s = asciiLower(norm.NFKC.String(s))
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
@@ -142,8 +189,15 @@ func normalizePlain(s string) string {
 	return b.String()
 }
 
-func canonicalURL(raw string) (string, bool) {
-	u, err := url.Parse(raw)
+// CanonicalizeURL 对包含 scheme 和 host 的 URL 做去重规范化：
+//   - 小写 scheme 与 host，去掉 http:80 / https:443 默认端口，去掉路径末尾 `/`；
+//   - 清理明确无内容语义的通用追踪参数与主流平台分享追踪参数，并按 key 排序 query；
+//   - 统一 X/Twitter 镜像域名（twitter.com/fxtwitter/vxtwitter/fixupx）的推文链接为 x.com；
+//   - 统一 youtu.be/<id> 与 m.youtube.com/www.youtube.com 为 youtube.com；
+//   - 统一 bilibili.com/m.bilibili.com 的 /video/... 为 www.bilibili.com；
+//   - 保留 SPA 路由 fragment（#/ 或 #! 开头），去掉其余锚点及文字高亮片段。
+func CanonicalizeURL(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return "", false
 	}
@@ -154,13 +208,6 @@ func canonicalURL(raw string) (string, bool) {
 	if (u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443") {
 		port = ""
 	}
-	if port != "" {
-		u.Host = net.JoinHostPort(host, port)
-	} else {
-		u.Host = host
-	}
-
-	u.Fragment = ""
 	if u.Path != "" {
 		u.Path = strings.TrimRight(u.Path, "/")
 	}
@@ -171,6 +218,14 @@ func canonicalURL(raw string) (string, bool) {
 			query.Del(key)
 		}
 	}
+
+	host, u.Path = canonicalizePlatformURL(host, u.Path, query)
+	u.Host = formatHostPort(host, port)
+
+	if !isSPARouteFragment(u.Fragment) {
+		u.Fragment = ""
+	}
+
 	keys := make([]string, 0, len(query))
 	for key := range query {
 		keys = append(keys, key)
@@ -188,10 +243,113 @@ func canonicalURL(raw string) (string, bool) {
 	return u.String(), true
 }
 
+func formatHostPort(host, port string) string {
+	if port != "" {
+		return net.JoinHostPort(host, port)
+	}
+	if strings.Contains(host, ":") {
+		return "[" + host + "]"
+	}
+	return host
+}
+
+func isSPARouteFragment(frag string) bool {
+	return strings.HasPrefix(frag, "/") || strings.HasPrefix(frag, "!")
+}
+
+func canonicalizePlatformURL(host, path string, query url.Values) (string, string) {
+	switch host {
+	case "x.com", "www.x.com", "mobile.x.com",
+		"twitter.com", "www.twitter.com", "mobile.twitter.com",
+		"fxtwitter.com", "www.fxtwitter.com",
+		"vxtwitter.com", "www.vxtwitter.com",
+		"fixupx.com", "www.fixupx.com":
+		query.Del("s")
+		query.Del("t")
+		if normPath, ok := normalizeXTweetPath(path); ok {
+			return "x.com", normPath
+		}
+	case "youtube.com", "www.youtube.com", "m.youtube.com":
+		query.Del("si")
+		query.Del("feature")
+		query.Del("pp")
+		return "youtube.com", path
+	case "youtu.be":
+		query.Del("si")
+		query.Del("feature")
+		query.Del("pp")
+		trimmed := strings.Trim(path, "/")
+		if trimmed != "" && !strings.Contains(trimmed, "/") {
+			if query.Get("v") == "" {
+				query.Set("v", trimmed)
+			}
+			return "youtube.com", "/watch"
+		}
+	case "bilibili.com", "www.bilibili.com", "m.bilibili.com":
+		query.Del("ts")
+		query.Del("mid")
+		query.Del("up_id")
+		if path == "/video" || strings.HasPrefix(path, "/video/") {
+			return "www.bilibili.com", path
+		}
+	}
+	return host, path
+}
+
+func normalizeXTweetPath(path string) (string, bool) {
+	trimmed := strings.Trim(path, "/")
+	if trimmed == "" {
+		return "", false
+	}
+	segs := strings.Split(trimmed, "/")
+	if len(segs) < 3 {
+		return "", false
+	}
+	if segs[0] == "" {
+		return "", false
+	}
+	kind := strings.ToLower(segs[1])
+	if kind != "status" && kind != "statuses" {
+		return "", false
+	}
+	if !isAllASCIIDigits(segs[2]) {
+		return "", false
+	}
+	out := []string{strings.ToLower(segs[0]), "status", segs[2]}
+	if len(segs) == 5 {
+		mediaKind := strings.ToLower(segs[3])
+		if (mediaKind == "photo" || mediaKind == "video") && isAllASCIIDigits(segs[4]) {
+			out = append(out, mediaKind, segs[4])
+		} else {
+			return "", false
+		}
+	} else if len(segs) != 3 {
+		return "", false
+	}
+	return "/" + strings.Join(out, "/"), true
+}
+
+func isAllASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func isTrackingParam(key string) bool {
 	key = strings.ToLower(key)
 	switch key {
-	case "fbclid", "gclid", "spm", "from", "share_source":
+	case "fbclid", "gclid", "dclid", "msclkid", "ttclid", "yclid",
+		"mc_cid", "mc_eid",
+		"spm", "spm_id_from", "from_spmid", "vd_source",
+		"share_source", "share_medium", "share_plat", "share_session_id", "share_tag", "share_times", "share_from",
+		"buvid", "bbid", "is_story_h5", "unique_k", "plat_id",
+		"igshid", "igsh", "ref_src", "ref_url", "from":
 		return true
 	}
 	return strings.HasPrefix(key, "utm_")

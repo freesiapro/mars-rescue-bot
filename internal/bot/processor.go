@@ -18,8 +18,13 @@ import (
 )
 
 // AdjacentRepeatGap 是同一内容连续刷屏的 message_id 间隔阈值。
-// 两次出现的消息 ID 相差不超过该值时，视为同一波刷屏：只计数，不提醒。
-const AdjacentRepeatGap = 5
+// AdjacentRepeatWindow 是同一内容连续刷屏的时间窗口阈值。
+// 只有两次出现的消息 ID 相差不超过 AdjacentRepeatGap 且时间差不超过 AdjacentRepeatWindow 时，
+// 才视为同一波连续重复：只计数，不提醒。
+const (
+	AdjacentRepeatGap    = 5
+	AdjacentRepeatWindow = 3 * time.Minute
+)
 
 // textContentKeyPrefix 让文本键可以与 v1 原始文本哈希区分，也方便日志提取短指纹。
 const textContentKeyPrefix = "text:v2:"
@@ -31,16 +36,18 @@ const textContentKeyPrefix = "text:v2:"
 // 同一波连续刷屏（消息 ID 相差不超过 AdjacentRepeatGap）只计数，不提醒，
 // 也不消耗配对位置。
 type Processor struct {
-	repo              *repo.Repo
-	cooldown          *Cooldown
-	names             *names.Resolver
-	statsLoc          *time.Location
-	dedupSecret       string
-	maxAttempts       int
-	sleep             func(time.Duration)
-	now               func() time.Time
-	adjacentRepeatGap int
-	logger            *slog.Logger
+	repo                 *repo.Repo
+	cooldown             *Cooldown
+	albums               *AlbumTracker
+	names                *names.Resolver
+	statsLoc             *time.Location
+	dedupSecret          string
+	maxAttempts          int
+	sleep                func(time.Duration)
+	now                  func() time.Time
+	adjacentRepeatGap    int
+	adjacentRepeatWindow time.Duration
+	logger               *slog.Logger
 }
 
 func NewProcessor(r *repo.Repo, dedupSecret string, nameResolver *names.Resolver, statsLoc *time.Location) *Processor {
@@ -51,17 +58,26 @@ func NewProcessor(r *repo.Repo, dedupSecret string, nameResolver *names.Resolver
 		statsLoc = time.UTC
 	}
 	return &Processor{
-		repo:              r,
-		cooldown:          NewCooldown(),
-		names:             nameResolver,
-		statsLoc:          statsLoc,
-		dedupSecret:       dedupSecret,
-		maxAttempts:       maxReplyAttempts,
-		sleep:             time.Sleep,
-		now:               time.Now,
-		adjacentRepeatGap: AdjacentRepeatGap,
-		logger:            slog.Default(),
+		repo:                 r,
+		cooldown:             NewCooldown(),
+		albums:               NewAlbumTracker(),
+		names:                nameResolver,
+		statsLoc:             statsLoc,
+		dedupSecret:          dedupSecret,
+		maxAttempts:          maxReplyAttempts,
+		sleep:                time.Sleep,
+		now:                  time.Now,
+		adjacentRepeatGap:    AdjacentRepeatGap,
+		adjacentRepeatWindow: AdjacentRepeatWindow,
+		logger:               slog.Default(),
 	}
+}
+
+func (p *Processor) currentTime() time.Time {
+	if p != nil && p.now != nil {
+		return p.now()
+	}
+	return time.Now()
 }
 
 // Handle 是 telebot 的处理器入口。
@@ -225,7 +241,7 @@ func (p *Processor) logOccurrence(msg *telebot.Message, key, kind string, rec *d
 	}
 
 	// 决策 1：不区分发送者，自己重复发也计入配对并提醒。
-	decision, err := p.repo.DecideAndLog(record, msg.ID, msg.Sender.ID, p.adjacentRepeatGap, messageUnix(msg))
+	decision, err := p.repo.DecideAndLog(record, msg.ID, msg.Sender.ID, p.adjacentRepeatGap, p.adjacentRepeatWindow, messageUnix(msg), p.currentTime())
 	if err != nil {
 		return nil, err
 	}
@@ -242,6 +258,18 @@ func (p *Processor) logOccurrence(msg *telebot.Message, key, kind string, rec *d
 }
 
 func (p *Processor) emitReply(msg *telebot.Message, event *duplicateEvent, settings *models.ChatSettings, traceID string, reply func(string) error, rec *decisionRecorder) error {
+	// 同一相册（media_group_id）内的后续媒体如果在本条之后也完成配对，
+	// 由于该相册刚刚已经发出过一次提醒，这里直接抑制，不再回滚配对状态。
+	if msg.AlbumID != "" && p.albums != nil && p.albums.Seen(msg.Chat.ID, msg.AlbumID) {
+		rec.set(DecisionAlbumAlertSuppressed)
+		slog.Info("reply suppressed by album deduplication",
+			"trace_id", traceID,
+			"chat_id", msg.Chat.ID,
+			"album_id", msg.AlbumID,
+		)
+		return nil
+	}
+
 	// 配对状态已在 DecideAndLog 中随计数一起原子翻转。但“取消配对”只在提醒
 	// 真正发出后才成立：冷却抑制或发送失败时都要回滚，否则这一对会被静默吞掉。
 	cooldown := time.Duration(settings.CooldownSeconds) * time.Second
@@ -276,6 +304,9 @@ func (p *Processor) emitReply(msg *telebot.Message, event *duplicateEvent, setti
 			)
 		}
 		return err
+	}
+	if msg.AlbumID != "" && p.albums != nil {
+		p.albums.Mark(msg.Chat.ID, msg.AlbumID)
 	}
 	return nil
 }
@@ -344,6 +375,24 @@ func (p *Processor) formatFirstSeen(t time.Time) string {
 		now = p.now()
 	}
 	return FormatShortTime(t, now, p.statsLoc)
+}
+
+// IsAdjacentRepeat 报告当前出现是否与前一条流水构成连续刷屏豁免：
+// 消息 ID 之差须落在 [0, AdjacentRepeatGap] 内，且在存在时间信息时时间差不超过 AdjacentRepeatWindow。
+func IsAdjacentRepeat(prevMsgID, currMsgID int, prevUnix, currUnix *int64, prevAt, currAt time.Time) bool {
+	delta := currMsgID - prevMsgID
+	if delta < 0 || delta > AdjacentRepeatGap {
+		return false
+	}
+	if prevUnix != nil && *prevUnix > 0 && currUnix != nil && *currUnix > 0 {
+		diff := time.Duration(*currUnix-*prevUnix) * time.Second
+		return diff >= -time.Minute && diff <= AdjacentRepeatWindow
+	}
+	if !prevAt.IsZero() && !currAt.IsZero() {
+		diff := currAt.Sub(prevAt)
+		return diff >= -time.Minute && diff <= AdjacentRepeatWindow
+	}
+	return true
 }
 
 // FormatShortTime 统一提醒与 /hyw 查询使用的时间格式。

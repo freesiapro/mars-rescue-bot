@@ -11,39 +11,42 @@ import (
 	"unicode/utf8"
 
 	"gopkg.in/telebot.v4"
+	"mars-rescue-bot/internal/textnorm"
 )
 
 const linkContentKeyPrefix = "link:v1:"
 
-// linkPattern 与 textnorm 里的 URL 识别保持一致。这里单独保留一份，
-// 是为了拿到字节位置，用于判断链接是否被 url / text_link 实体覆盖。
-var linkPattern = regexp.MustCompile(`(?i)https?://[^\s<>"']+`)
+// linkPattern 与 textnorm.urlPattern 保持一致，排除空白和中文/全角标点，
+// 避免紧邻中文正文的链接把后续正文吞进 URL。
+var linkPattern = regexp.MustCompile(`(?i)https?://[^\s<>"'，。；：！？、（）【】「」『』《》“”‘’]+`)
 
 // 与 textnorm.Normalize 相同的句末标点集合。
 const linkTrailingPunct = ".,;:!?)]}，。；：！？、）】」』"
 
 // messageLinkURLs 判断整条消息是否只有链接，并返回按出现顺序排列的链接。
-//
-// 纯链接包括：
-//   - 文本里的一个或多个 http(s) URL，且没有其它文字；
-//   - 被 url 实体覆盖的文本（URL 本身来自被覆盖的文本）；
-//   - 整条文本都被 text_link 实体覆盖（URL 取实体的 url 字段）。
-//
-// 空白、标点、符号（包括 emoji）不算“其它文字”；只要链接之外还有字母或
-// 数字，就返回 false，让消息继续走原有文本规则。text_link 的锚文本无论写了
-// 什么，只要没有其它未覆盖文字，都算链接消息，因为链接目标在 url 字段里。
 func messageLinkURLs(msg *telebot.Message) ([]string, bool) {
+	urls, pure := extractMessageURLs(msg)
+	if !pure || len(urls) == 0 {
+		return nil, false
+	}
+	return urls, true
+}
+
+// extractMessageURLs 提取消息中出现的所有链接，并报告整条消息是否“只有链接”（即链接外无字母和数字）。
+//
+// 支持普通文本消息（Entities 中的 url / text_link 与裸 URL）以及 Bot API 10.1
+// 富文本消息（RichMessage 块树中的 url / text_link 节点与文本片段中的裸 URL）。
+func extractMessageURLs(msg *telebot.Message) (urls []string, pureLink bool) {
 	if msg == nil {
 		return nil, false
 	}
-
-	raw := msg.Text
-	var entities telebot.Entities
 	if msg.RichMessage != nil {
-		raw = messagePlainText(msg)
-	} else {
-		entities = msg.Entities
+		return extractRichMessageURLs(msg.RichMessage)
 	}
+	return extractPlainTextURLs(msg.Text, msg.Entities)
+}
+
+func extractPlainTextURLs(raw string, entities telebot.Entities) ([]string, bool) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, false
 	}
@@ -61,16 +64,16 @@ func messageLinkURLs(msg *telebot.Message) ([]string, bool) {
 		if start >= end {
 			continue
 		}
-		var url string
+		var rawURL string
 		if entity.Type == telebot.EntityTextLink {
-			url = strings.TrimSpace(entity.URL)
+			rawURL = strings.TrimSpace(entity.URL)
 		} else {
-			url = strings.TrimSpace(string(runes[start:end]))
+			rawURL = strings.TrimSpace(string(runes[start:end]))
 		}
-		if url == "" {
+		if rawURL == "" {
 			continue
 		}
-		links = append(links, collectedLink{start: start, url: url})
+		links = append(links, collectedLink{start: start, url: rawURL})
 		for i := start; i < end; i++ {
 			covered[i] = true
 		}
@@ -96,18 +99,142 @@ func messageLinkURLs(msg *telebot.Message) ([]string, bool) {
 	if len(links) == 0 {
 		return nil, false
 	}
+	pure := true
 	for i, r := range runes {
 		if !covered[i] && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
-			return nil, false
+			pure = false
+			break
 		}
 	}
 
 	sort.SliceStable(links, func(i, j int) bool { return links[i].start < links[j].start })
-	urls := make([]string, len(links))
+	out := make([]string, len(links))
 	for i := range links {
-		urls[i] = links[i].url
+		out[i] = links[i].url
 	}
-	return urls, true
+	return out, pure
+}
+
+type richURLScan struct {
+	urls         []string
+	hasOtherText bool
+}
+
+func (s *richURLScan) scanPlain(raw string) {
+	if raw == "" {
+		return
+	}
+	runes := []rune(raw)
+	covered := make([]bool, len(runes))
+	for _, loc := range linkPattern.FindAllStringIndex(raw, -1) {
+		match := raw[loc[0]:loc[1]]
+		trimmed := strings.TrimRight(match, linkTrailingPunct)
+		if trimmed == "" {
+			continue
+		}
+		start := utf8.RuneCountInString(raw[:loc[0]])
+		end := start + utf8.RuneCountInString(trimmed)
+		s.urls = append(s.urls, trimmed)
+		for i := start; i < end; i++ {
+			covered[i] = true
+		}
+	}
+	if !s.hasOtherText {
+		for i, r := range runes {
+			if !covered[i] && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
+				s.hasOtherText = true
+				break
+			}
+		}
+	}
+}
+
+func (s *richURLScan) scanRichText(rt *telebot.RichText) {
+	if rt == nil {
+		return
+	}
+	switch rt.Kind {
+	case telebot.RichTextPlain:
+		s.scanPlain(rt.Plain)
+	case telebot.RichTextArray:
+		for i := range rt.Parts {
+			s.scanRichText(&rt.Parts[i])
+		}
+	default: // RichTextEntity
+		switch rt.Type {
+		case "text_link":
+			if u := strings.TrimSpace(rt.URL); u != "" {
+				s.urls = append(s.urls, u)
+				return
+			}
+			s.scanRichText(rt.Text)
+		case telebot.RichURL:
+			if u := strings.TrimSpace(rt.URL); u != "" {
+				s.urls = append(s.urls, u)
+				return
+			}
+			if rt.Text != nil {
+				if u := strings.TrimSpace(rt.Text.String()); u != "" {
+					s.urls = append(s.urls, u)
+					return
+				}
+			}
+		case telebot.RichCustomEmoji:
+			s.scanPlain(rt.AlternativeText)
+		case telebot.RichMathematicalExpression:
+			s.scanPlain(rt.Expression)
+		case telebot.RichAnchor:
+			// 锚点没有可见文本。
+		default:
+			s.scanRichText(rt.Text)
+		}
+	}
+}
+
+func (s *richURLScan) scanBlocks(blocks []telebot.RichBlock) {
+	for i := range blocks {
+		block := &blocks[i]
+		switch block.Type {
+		case telebot.RichBlockDivider, telebot.RichBlockAnchor:
+			continue
+		case telebot.RichBlockMath:
+			s.scanPlain(block.Expression)
+			continue
+		case telebot.RichBlockList:
+			for _, item := range block.Items {
+				s.scanBlocks(item.Blocks)
+			}
+			continue
+		case telebot.RichBlockTable:
+			for _, row := range block.Cells {
+				for _, cell := range row {
+					s.scanRichText(cell.Text)
+				}
+			}
+			s.scanRichText(block.TableCaption)
+			continue
+		}
+		s.scanRichText(block.Text)
+		s.scanRichText(block.Summary)
+		s.scanBlocks(block.Blocks)
+		if block.Caption != nil {
+			s.scanRichText(&block.Caption.Text)
+			s.scanRichText(block.Caption.Credit)
+		}
+		s.scanRichText(block.Credit)
+	}
+}
+
+func extractRichMessageURLs(rich *telebot.RichMessage) ([]string, bool) {
+	if rich == nil {
+		return nil, false
+	}
+	scan := &richURLScan{}
+	scan.scanBlocks(rich.Blocks)
+	if len(scan.urls) == 0 {
+		return nil, false
+	}
+	return scan.urls, !scan.hasOtherText
 }
 
 func isPureLinkMessage(msg *telebot.Message) bool {
@@ -181,29 +308,26 @@ func anyCovered(covered []bool, start, end int) bool {
 	return false
 }
 
-// canonicalLink 只做最保守的链接规范化：scheme 和 host 转小写。
-// path、query、fragment、末尾斜杠、追踪参数、端口、默认/非默认 scheme
-// 全部保留；有 scheme 与无 scheme 的文本不做合并。拿不准的差异宁可
-// 视为不同链接，避免把用户眼中的不同链接误判为重复。
+// canonicalLink 复用 textnorm.CanonicalizeURL 对链接做规范化：
+// 小写 scheme/host、去掉默认端口、清理追踪参数、排序 query、保留 SPA 路由 fragment、
+// 统一主流平台分享链接（X/Twitter、YouTube、Bilibili）。
+// 没有 scheme 的 EntityURL（如 Example.COM/a/?utm_source=1）先临时补 https://
+// 完成规范化后再剥离该前缀，确保不会与显式带 scheme 的链接混淆。
 func canonicalLink(raw string) string {
 	s := strings.TrimSpace(raw)
-	sep := strings.Index(s, "://")
-	if sep <= 0 {
+	if s == "" {
+		return ""
+	}
+	if strings.Contains(s, "://") {
+		if canonical, ok := textnorm.CanonicalizeURL(s); ok {
+			return canonical
+		}
 		return s
 	}
-	scheme := strings.ToLower(s[:sep])
-	rest := s[sep+3:]
-	end := strings.IndexAny(rest, "/?#")
-	if end < 0 {
-		end = len(rest)
+	if canonical, ok := textnorm.CanonicalizeURL("https://" + s); ok {
+		return strings.TrimPrefix(canonical, "https://")
 	}
-	authority := rest[:end]
-	userinfo := ""
-	if at := strings.LastIndex(authority, "@"); at >= 0 {
-		userinfo = authority[:at+1]
-		authority = authority[at+1:]
-	}
-	return scheme + "://" + userinfo + strings.ToLower(authority) + rest[end:]
+	return s
 }
 
 // linkContentKey 生成链接内容键。多个链接按消息中的出现顺序用换行连接，

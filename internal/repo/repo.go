@@ -129,18 +129,22 @@ type PairDecision struct {
 // 奇数表示还有一次未配对的出现，偶数表示上一次已经配过对。这样无需回填数据，
 // 旧记录也能从正确的配对位置继续。
 //
-// 相邻刷屏：本次消息 ID 与上一次出现的消息 ID 相差不超过 adjacentGap 时，
-// 视为同一波连续刷屏。此时只自增计数、写日志、更新 last_occurrence_msg_id，
-// 不翻转 pending_pair，也不提醒，因此连续刷屏不会消耗配对位置。
+// 相邻刷屏：本次消息 ID 与上一次出现的消息 ID 相差不超过 adjacentGap，
+// 且时间差在 adjacentWindow 以内（若 adjacentWindow > 0）时，视为同一波连续刷屏。
+// 此时只自增计数、写日志、更新 last_occurrence_msg_id，不翻转 pending_pair，
+// 也不提醒，因此连续刷屏不会消耗配对位置。
 // 旧行新增的 last_occurrence_msg_id 为 NULL，第一次出现一定走普通分支并显式
 // 写回 pending_pair；相邻分支遇到 pending_pair 仍为 NULL 的异常行时，也只按
 // ForwardCount 奇偶把它显式化，不改变原语义。
-func (r *Repo) DecideAndLog(rec *models.ForwardRecord, targetMsgID int, senderID int64, adjacentGap int, messageUnix int64) (*PairDecision, error) {
+func (r *Repo) DecideAndLog(rec *models.ForwardRecord, targetMsgID int, senderID int64, adjacentGap int, adjacentWindow time.Duration, messageUnix int64, now time.Time) (*PairDecision, error) {
 	decision := &PairDecision{}
+	if now.IsZero() {
+		now = time.Now()
+	}
 
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		var current models.ForwardRecord
-		if err := tx.Select("id", "forward_count", "pending_pair", "last_occurrence_msg_id").
+		if err := tx.Select("id", "forward_count", "pending_pair", "last_occurrence_msg_id", "updated_at").
 			First(&current, rec.ID).Error; err != nil {
 			return fmt.Errorf("read record: %w", err)
 		}
@@ -148,46 +152,61 @@ func (r *Repo) DecideAndLog(rec *models.ForwardRecord, targetMsgID int, senderID
 		if adjacentGap > 0 && current.LastOccurrenceMsgID != nil {
 			delta := targetMsgID - *current.LastOccurrenceMsgID
 			if delta >= 0 && delta <= adjacentGap {
-				updates := map[string]interface{}{
-					"forward_count":          gorm.Expr("forward_count + 1"),
-					"last_occurrence_msg_id": targetMsgID,
+				withinWindow := true
+				if adjacentWindow > 0 {
+					var prevLog models.ForwardLog
+					logErr := tx.Select("message_unix", "created_at").
+						Where("record_id = ?", rec.ID).
+						Order("id DESC").
+						Limit(1).
+						Find(&prevLog).Error
+					if logErr != nil {
+						return fmt.Errorf("read previous log: %w", logErr)
+					}
+					withinWindow = withinAdjacentWindow(prevLog.MessageUnix, messageUnix, prevLog.CreatedAt, current.UpdatedAt, now, adjacentWindow)
 				}
-				if current.PendingPair == nil {
-					// 只把隐式状态显式化，不改变奇偶推导出的语义。
-					pending := current.ForwardCount%2 == 1
-					updates["pending_pair"] = pending
-					rec.PendingPair = &pending
-				} else {
-					rec.PendingPair = current.PendingPair
-				}
+				if withinWindow {
+					updates := map[string]interface{}{
+						"forward_count":          gorm.Expr("forward_count + 1"),
+						"last_occurrence_msg_id": targetMsgID,
+					}
+					if current.PendingPair == nil {
+						// 只把隐式状态显式化，不改变奇偶推导出的语义。
+						pending := current.ForwardCount%2 == 1
+						updates["pending_pair"] = pending
+						rec.PendingPair = &pending
+					} else {
+						rec.PendingPair = current.PendingPair
+					}
 
-				result := tx.Model(&models.ForwardRecord{}).
-					Where("id = ? AND last_occurrence_msg_id = ?", rec.ID, *current.LastOccurrenceMsgID).
-					Updates(updates)
-				if result.Error != nil {
-					return fmt.Errorf("record adjacent occurrence: %w", result.Error)
-				}
-				if result.RowsAffected == 0 {
-					return fmt.Errorf("adjacent state for record %d changed unexpectedly", rec.ID)
-				}
+					result := tx.Model(&models.ForwardRecord{}).
+						Where("id = ? AND last_occurrence_msg_id = ?", rec.ID, *current.LastOccurrenceMsgID).
+						Updates(updates)
+					if result.Error != nil {
+						return fmt.Errorf("record adjacent occurrence: %w", result.Error)
+					}
+					if result.RowsAffected == 0 {
+						return fmt.Errorf("adjacent state for record %d changed unexpectedly", rec.ID)
+					}
 
-				var row struct {
-					ForwardCount int
-				}
-				if err := tx.Model(&models.ForwardRecord{}).
-					Select("forward_count").
-					Where("id = ?", rec.ID).
-					Scan(&row).Error; err != nil {
-					return fmt.Errorf("read forward count: %w", err)
-				}
-				decision.Seq = int64(row.ForwardCount)
-				decision.Adjacent = true
+					var row struct {
+						ForwardCount int
+					}
+					if err := tx.Model(&models.ForwardRecord{}).
+						Select("forward_count").
+						Where("id = ?", rec.ID).
+						Scan(&row).Error; err != nil {
+						return fmt.Errorf("read forward count: %w", err)
+					}
+					decision.Seq = int64(row.ForwardCount)
+					decision.Adjacent = true
 
-				log := models.ForwardLog{RecordID: rec.ID, SenderID: senderID, TargetMsgID: targetMsgID, MessageUnix: messageUnixPtr(messageUnix)}
-				if err := tx.Create(&log).Error; err != nil {
-					return fmt.Errorf("create log: %w", err)
+					log := models.ForwardLog{RecordID: rec.ID, SenderID: senderID, TargetMsgID: targetMsgID, MessageUnix: messageUnixPtr(messageUnix)}
+					if err := tx.Create(&log).Error; err != nil {
+						return fmt.Errorf("create log: %w", err)
+					}
+					return nil
 				}
-				return nil
 			}
 		}
 
@@ -256,6 +275,25 @@ func (r *Repo) DecideAndLog(rec *models.ForwardRecord, targetMsgID int, senderID
 		rec.PendingPair = &pending
 	}
 	return decision, nil
+}
+
+func withinAdjacentWindow(prevUnix *int64, currUnix int64, prevCreatedAt, recordUpdatedAt, now time.Time, window time.Duration) bool {
+	if window <= 0 {
+		return true
+	}
+	if prevUnix != nil && *prevUnix > 0 && currUnix > 0 {
+		diff := time.Duration(currUnix-*prevUnix) * time.Second
+		return diff >= -time.Minute && diff <= window
+	}
+	prevAt := prevCreatedAt
+	if prevAt.IsZero() {
+		prevAt = recordUpdatedAt
+	}
+	if prevAt.IsZero() || now.IsZero() {
+		return true
+	}
+	diff := now.Sub(prevAt)
+	return diff >= -time.Minute && diff <= window
 }
 
 // RevertPairClaim 在配对后的提醒没有真正发出（发送失败或被冷却抑制）时，
@@ -366,7 +404,8 @@ func (r *Repo) CountUserOccurrences(chatID, userID int64, since time.Time) (int6
 	return count, nil
 }
 
-// LastUserOccurrence 返回某用户在本群最近一次出现的时间。has=false 表示没有记录。
+// LastUserOccurrence 返回某用户在本群最近一次重复出现的时间（首次出现不计入）。
+// has=false 表示没有重复记录。
 func (r *Repo) LastUserOccurrence(chatID, userID int64) (last time.Time, has bool, err error) {
 	var row struct {
 		CreatedAt time.Time
@@ -374,7 +413,7 @@ func (r *Repo) LastUserOccurrence(chatID, userID int64) (last time.Time, has boo
 	err = r.db.Table("forward_logs AS l").
 		Select("l.created_at").
 		Joins("JOIN forward_records AS r ON l.record_id = r.id").
-		Where("r.chat_id = ? AND l.sender_id = ?", chatID, userID).
+		Where("r.chat_id = ? AND l.sender_id = ? AND l.target_msg_id <> r.first_target_msg_id", chatID, userID).
 		Order("unixepoch(l.created_at) DESC, l.id DESC").
 		Limit(1).
 		Scan(&row).Error

@@ -58,6 +58,124 @@ func TestNormalizeHidesDifferenceInTrackingParams(t *testing.T) {
 	}
 }
 
+func TestNormalizeURLFollowedByChinesePunctuationAndText(t *testing.T) {
+	raw := "https://example.com/a，这篇文章太离谱了大家快看！"
+	got := Normalize(raw)
+	want := "https://example.com/a 这篇文章太离谱了大家快看"
+	if got != want {
+		t.Errorf("Normalize(%q) = %q, want %q", raw, got, want)
+	}
+	if score := ContentScore(got); score != 12 {
+		t.Errorf("ContentScore(%q) = %d, want 12", got, score)
+	}
+}
+
+func TestCanonicalizeURLPlatformsAndSPAFragments(t *testing.T) {
+	tests := []struct {
+		name string
+		a    string
+		b    string
+		same bool
+	}{
+		{
+			name: "twitter mirrors and tracking params",
+			a:    "https://twitter.com/OpenAI/status/1234567890?s=20&t=abc",
+			b:    "https://fxtwitter.com/openai/status/1234567890",
+			same: true,
+		},
+		{
+			name: "vxtwitter statuses variant",
+			a:    "https://vxtwitter.com/SomeUser/statuses/9876543210?s=46",
+			b:    "https://fixupx.com/someuser/status/9876543210",
+			same: true,
+		},
+		{
+			name: "youtube short and long links",
+			a:    "https://youtu.be/dQw4w9WgXcQ?si=track123",
+			b:    "https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=shared",
+			same: true,
+		},
+		{
+			name: "youtube timestamp preserved",
+			a:    "https://youtu.be/dQw4w9WgXcQ?t=42&si=track1",
+			b:    "https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=42",
+			same: true,
+		},
+		{
+			name: "youtube different videos stay distinct",
+			a:    "https://youtu.be/dQw4w9WgXcQ",
+			b:    "https://www.youtube.com/watch?v=otherVideo1",
+			same: false,
+		},
+		{
+			name: "bilibili share params stripped",
+			a:    "https://m.bilibili.com/video/BV1xx411c7mD?spm_id_from=333.337&vd_source=abc&p=2",
+			b:    "https://www.bilibili.com/video/BV1xx411c7mD?p=2",
+			same: true,
+		},
+		{
+			name: "bilibili page param preserved",
+			a:    "https://www.bilibili.com/video/BV1xx411c7mD?p=1",
+			b:    "https://www.bilibili.com/video/BV1xx411c7mD?p=2",
+			same: false,
+		},
+		{
+			name: "spa hash route preserved",
+			a:    "https://example.com/#/page1",
+			b:    "https://example.com/#/page2",
+			same: false,
+		},
+		{
+			name: "normal anchor fragment stripped",
+			a:    "https://example.com/docs#intro",
+			b:    "https://example.com/docs#:~:text=highlight",
+			same: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ca, okA := CanonicalizeURL(tt.a)
+			cb, okB := CanonicalizeURL(tt.b)
+			if !okA || !okB {
+				t.Fatalf("CanonicalizeURL failed: %q (%v), %q (%v)", tt.a, okA, tt.b, okB)
+			}
+			if (ca == cb) != tt.same {
+				t.Errorf("CanonicalizeURL(%q)=%q vs CanonicalizeURL(%q)=%q, same=%v, want %v",
+					tt.a, ca, tt.b, cb, ca == cb, tt.same)
+			}
+		})
+	}
+}
+
+func TestIsRepeatedSpam(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  bool
+	}{
+		{"single rune", "哈哈哈哈哈哈哈哈哈哈", true},
+		{"spaced digits", "6 6 6 6 6", true},
+		{"spaced plus one", "+1 +1 +1 +1 +1", true},
+		{"spaced single rune runs", "哈哈哈 哈哈哈 哈哈哈 哈", true},
+		{"repeated word ha", "ha ha ha ha ha", true},
+		{"repeated chinese word", "收到 收到 收到 收到 收到", true},
+		{"compact 2-char unit", "笑死笑死笑死笑死笑死", true},
+		{"compact latin 2-char unit", "hahahahaha", true},
+		{"normal chinese sentence", "这个方案还需要再讨论", false},
+		{"normal english sentence", "please review this pull request", false},
+		{"two distinct words repeated once", "hello world", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			norm := Normalize(tt.input)
+			if got := IsRepeatedSpam(norm); got != tt.want {
+				t.Errorf("IsRepeatedSpam(%q -> %q) = %v, want %v", tt.input, norm, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestContentScore(t *testing.T) {
 	tests := []struct {
 		name  string

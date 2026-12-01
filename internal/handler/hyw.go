@@ -170,7 +170,9 @@ func deriveHYWDecision(record *models.ForwardRecord, logs []models.ForwardLog, t
 	if index == 0 {
 		return "更早的流水记录已清理，无法确认此次是否发送提醒。"
 	}
-	if delta := targetMsgID - logs[index-1].TargetMsgID; delta >= 0 && delta <= bot.AdjacentRepeatGap {
+	prev := logs[index-1]
+	curr := logs[index]
+	if bot.IsAdjacentRepeat(prev.TargetMsgID, targetMsgID, prev.MessageUnix, curr.MessageUnix, prev.CreatedAt, curr.CreatedAt) {
 		return "与前一次出现间隔过近（属于连续重复），仅作计数，未发送提醒。"
 	}
 
