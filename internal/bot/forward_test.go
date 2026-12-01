@@ -71,7 +71,7 @@ func TestForwardedBotTextTwiceAlerts(t *testing.T) {
 			if len(rec.messages) != 1 {
 				t.Fatalf("replies = %#v, want 1", rec.messages)
 			}
-			if !strings.Contains(rec.messages[0], "🚨 火星救援！") {
+			if !strings.Contains(rec.messages[0], "🚨 火星救援｜") {
 				t.Errorf("reply = %q, want duplicate alert", rec.messages[0])
 			}
 
@@ -101,7 +101,7 @@ func TestForwardedBotPhotoTwiceAlerts(t *testing.T) {
 	if len(rec.messages) != 1 {
 		t.Fatalf("replies = %#v, want 1", rec.messages)
 	}
-	if !strings.Contains(rec.messages[0], "这张图") {
+	if !strings.Contains(rec.messages[0], "该图片") {
 		t.Errorf("reply = %q, want media subject", rec.messages[0])
 	}
 
@@ -132,7 +132,7 @@ func TestModernForwardOriginChannelUsesChannelKey(t *testing.T) {
 	if len(rec.messages) != 1 {
 		t.Fatalf("replies = %#v, want 1", rec.messages)
 	}
-	if !strings.Contains(rec.messages[0], "这条转发") {
+	if !strings.Contains(rec.messages[0], "该频道转发") {
 		t.Errorf("reply = %q, want channel-forward subject", rec.messages[0])
 	}
 

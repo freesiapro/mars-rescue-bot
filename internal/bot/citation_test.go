@@ -133,7 +133,7 @@ func TestCitationInGroupAuthorForward(t *testing.T) {
 		second := userOrigin(textMessage(testChatID, 8002, "Forwarder", citeText, 11), 8001, "Author")
 		processAll(t, p, rec, first, second)
 
-		if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "🚨 火星救援！") {
+		if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "🚨 火星救援｜") {
 			t.Fatalf("replies = %#v, want one alert", rec.messages)
 		}
 		var record models.ForwardRecord
@@ -182,7 +182,7 @@ func TestCitationSelfForwardThenHandTypedStillAlerts(t *testing.T) {
 	if len(rec.messages) != 1 {
 		t.Fatalf("replies = %#v, want 1", rec.messages)
 	}
-	if !strings.Contains(rec.messages[0], "你自己") {
+	if !strings.Contains(rec.messages[0], "火星回声提醒") {
 		t.Errorf("reply = %q, want self-repeat copy", rec.messages[0])
 	}
 	if got := countRows(t, db, &models.ForwardRecord{}); got != 1 {
@@ -230,7 +230,7 @@ func TestCitationChatOrigin(t *testing.T) {
 		hand := textMessage(testChatID, 8001, "Author", citeText, 12)
 		processAll(t, p, rec, first, second, hand)
 
-		if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "你自己") {
+		if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "火星回声提醒") {
 			t.Fatalf("replies = %#v, want the later hand-typed repeat", rec.messages)
 		}
 		if got := countRows(t, db, &models.ForwardLog{}); got != 2 {
@@ -320,7 +320,7 @@ func TestCitationChannelForwardStaysDuplicate(t *testing.T) {
 	second.ReplyTo = first
 	processAll(t, p, rec, first, second)
 
-	if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "这条转发") {
+	if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "该频道转发") {
 		t.Fatalf("replies = %#v, want channel alert", rec.messages)
 	}
 	var record models.ForwardRecord
@@ -358,7 +358,7 @@ func TestCitationChannelLinkDoesNotMatchTypedLink(t *testing.T) {
 		t.Fatalf("records = %d, want 2", got)
 	}
 	processAll(t, p, rec, again)
-	if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "这条转发") {
+	if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "该频道转发") {
 		t.Fatalf("replies = %#v, want the same channel post to alert", rec.messages)
 	}
 }
@@ -393,7 +393,7 @@ func TestCitationInGroupPhotoSkippedOutsidePhotoAlerts(t *testing.T) {
 		second.Photo = &telebot.Photo{File: telebot.File{UniqueID: "cite-photo"}}
 		userOriginAt(second, 8001, "Cam", sentAt+100)
 		processAll(t, p, rec, first, second)
-		if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "这张图") {
+		if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "该图片") {
 			t.Fatalf("replies = %#v, want photo alert", rec.messages)
 		}
 	})
@@ -585,7 +585,7 @@ func TestCitationForwardOfRecordedMessageAndElsewhere(t *testing.T) {
 		first := atUnix(textMessage(testChatID, 8001, "A", citeText, 10), sentAt)
 		forwarded := userOriginAt(textMessage(testChatID, 8001, "A", citeText, 11), 8001, "A", sentAt+100)
 		processAll(t, p, rec, first, forwarded)
-		if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "你自己") {
+		if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "火星回声提醒") {
 			t.Fatalf("replies = %#v, want self-repeat alert for the other message", rec.messages)
 		}
 		if members.calls != 0 {

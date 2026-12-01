@@ -226,7 +226,7 @@ func TestHYWRecordedRealRichSample(t *testing.T) {
 
 	ctx, _ := runHYW(t, h, hywTestChatID, &target)
 	reply := assertHYWReplyToTarget(t, ctx, &target)
-	if !strings.Contains(reply, "📒 这条已记录。") {
+	if !strings.Contains(reply, "📒 查询结果：已记录") {
 		t.Errorf("reply = %q, want recorded explanation", reply)
 	}
 	content := bot.AnalyzeMessageContent(&target, hywTestSecret)
@@ -250,7 +250,7 @@ func TestHYWReplyToBotRichMessage(t *testing.T) {
 
 	ctx, _ := runHYW(t, h, hywTestChatID, &target)
 	reply := assertHYWReplyToTarget(t, ctx, &target)
-	if !strings.Contains(reply, "机器人发送") {
+	if !strings.Contains(reply, "机器人发送的消息") {
 		t.Errorf("reply = %q, want bot explanation before content analysis", reply)
 	}
 	t.Logf("hyw bot rich reply: %s", reply)
@@ -262,7 +262,7 @@ func TestHYWNoContentIncludesPresentFields(t *testing.T) {
 
 	ctx, _ := runHYW(t, h, hywTestChatID, target)
 	reply := assertHYWReplyToTarget(t, ctx, target)
-	if !strings.Contains(reply, "没有可记录") {
+	if !strings.Contains(reply, "有效内容") {
 		t.Errorf("reply = %q, want no-content explanation", reply)
 	}
 	for _, secret := range []string{"字段：", "message_id", "rich_message", "forward_origin", "chat", "from"} {
@@ -286,11 +286,11 @@ func TestHYWRecordedText(t *testing.T) {
 	ctx, _ := runHYW(t, h, hywTestChatID, second)
 	reply := assertHYWReplyToTarget(t, ctx, second)
 	for _, want := range []string{
-		"📒 这条已记录。",
-		"一共出现 2 次（含第一次）",
-		"最早 ",
+		"📒 查询结果：已记录",
+		"累计出现：2 次（含首次出现）",
+		"首次 ",
 		"最近 ",
-		"这次发出了提醒。",
+		"此次已发送提醒。",
 	} {
 		if !strings.Contains(reply, want) {
 			t.Errorf("reply = %q, want containing %q", reply, want)
@@ -317,9 +317,9 @@ func TestHYWRecordedPureLink(t *testing.T) {
 	ctx, _ := runHYW(t, h, hywTestChatID, second)
 	reply := assertHYWReplyToTarget(t, ctx, second)
 	for _, want := range []string{
-		"📒 这条已记录。",
-		"一共出现 2 次（含第一次）",
-		"这次发出了提醒。",
+		"📒 查询结果：已记录",
+		"累计出现：2 次（含首次出现）",
+		"此次已发送提醒。",
 	} {
 		if !strings.Contains(reply, want) {
 			t.Errorf("reply = %q, want containing %q", reply, want)
@@ -353,9 +353,9 @@ func TestHYWRecordedRichMessage(t *testing.T) {
 	ctx, _ := runHYW(t, h, hywTestChatID, rich)
 	reply := assertHYWReplyToTarget(t, ctx, rich)
 	for _, want := range []string{
-		"📒 这条已记录。",
-		"一共出现 2 次（含第一次）",
-		"这次发出了提醒。",
+		"📒 查询结果：已记录",
+		"累计出现：2 次（含首次出现）",
+		"此次已发送提醒。",
 	} {
 		if !strings.Contains(reply, want) {
 			t.Errorf("reply = %q, want containing %q", reply, want)
@@ -381,7 +381,7 @@ func TestHYWFirstOccurrenceDecision(t *testing.T) {
 
 	ctx, _ := runHYW(t, h, hywTestChatID, first)
 	reply := assertHYWReplyToTarget(t, ctx, first)
-	if !strings.Contains(reply, "这是第一次出现，只记录，没有提醒。") {
+	if !strings.Contains(reply, "此条为首次出现，仅作记录，未发送提醒。") {
 		t.Errorf("reply = %q, want first-occurrence paired_silent", reply)
 	}
 }
@@ -395,7 +395,7 @@ func TestHYWAdjacentDecision(t *testing.T) {
 
 	ctx, _ := runHYW(t, h, hywTestChatID, second)
 	reply := assertHYWReplyToTarget(t, ctx, second)
-	if !strings.Contains(reply, "和上一条挨得很近，所以没有提醒。") {
+	if !strings.Contains(reply, "与前一次出现间隔过近（属于连续重复），仅作计数，未发送提醒。") {
 		t.Errorf("reply = %q, want adjacent exemption", reply)
 	}
 	t.Logf("hyw adjacent reply: %s", reply)
@@ -411,10 +411,10 @@ func TestHYWRecordedMedia(t *testing.T) {
 
 	ctx, _ := runHYW(t, h, hywTestChatID, second)
 	reply := assertHYWReplyToTarget(t, ctx, second)
-	if !strings.Contains(reply, "📒 这条已记录。") {
+	if !strings.Contains(reply, "📒 查询结果：已记录") {
 		t.Errorf("reply = %q, want photo key type", reply)
 	}
-	if !strings.Contains(reply, "一共出现 2 次（含第一次）") {
+	if !strings.Contains(reply, "累计出现：2 次（含首次出现）") {
 		t.Errorf("reply = %q, want cumulative count", reply)
 	}
 	for _, secret := range []string{uniqueID, "media:photo:" + uniqueID} {
@@ -435,7 +435,7 @@ func TestHYWRecordedChannelForward(t *testing.T) {
 
 	ctx, _ := runHYW(t, h, hywTestChatID, second)
 	reply := assertHYWReplyToTarget(t, ctx, second)
-	if !strings.Contains(reply, "📒 这条已记录。") {
+	if !strings.Contains(reply, "📒 查询结果：已记录") {
 		t.Errorf("reply = %q, want channel-forward key type", reply)
 	}
 	for _, secret := range []string{"-100777", "channel:-100777:55"} {
@@ -485,7 +485,7 @@ func TestHYWUnknownDecisionDoesNotFabricate(t *testing.T) {
 
 	ctx, _ := runHYW(t, h, hywTestChatID, hywTextMessage(hywTestChatID, 4, "hyw cooldown text please respond", 28))
 	reply := assertHYWReplyToTarget(t, ctx, ctx.msg.ReplyTo)
-	if !strings.Contains(reply, "看不出来") {
+	if !strings.Contains(reply, "无法确认") {
 		t.Errorf("reply = %q, want honest unknown decision", reply)
 	}
 	if strings.Contains(reply, "决策：alerted") {
@@ -500,7 +500,7 @@ func TestHYWNotRecorded(t *testing.T) {
 
 	ctx, _ := runHYW(t, h, hywTestChatID, target)
 	reply := assertHYWReplyToTarget(t, ctx, target)
-	if !strings.Contains(reply, "没有这条内容的记录") {
+	if !strings.Contains(reply, "暂无该内容的记录") {
 		t.Errorf("reply = %q, want not-recorded copy", reply)
 	}
 	t.Logf("hyw not recorded reply: %s", reply)
@@ -532,7 +532,7 @@ func (p *hywMemberProvider) ChatMemberOf(telebot.Recipient, telebot.Recipient) (
 }
 
 func TestHYWCitationSkippedUsesSameRule(t *testing.T) {
-	const want = "📒 这条是转发或引用，不记录，也不会提醒。"
+	const want = "📒 该消息属于本群已记录内容的再次转发，或与所回复消息内容一致，已豁免检测，不会记录或触发提醒。"
 
 	t.Run("forward of the recorded message", func(t *testing.T) {
 		h, r, _ := setupHYW(t)
@@ -553,7 +553,7 @@ func TestHYWCitationSkippedUsesSameRule(t *testing.T) {
 		if reply != want {
 			t.Errorf("reply = %q, want %q", reply, want)
 		}
-		if strings.Contains(reply, "已记录") || strings.Contains(reply, "没有这条内容的记录") {
+		if strings.Contains(reply, "查询结果：已记录") || strings.Contains(reply, "暂无该内容的记录") {
 			t.Errorf("reply = %q, want the skip copy instead of a record lookup", reply)
 		}
 		if provider.calls != 0 {
@@ -603,10 +603,10 @@ func TestHYWCitationSkippedUsesSameRule(t *testing.T) {
 		target.Quote = &telebot.TextQuote{Text: "hello mars bot please respond", Manual: true}
 		ctx, _ := runHYW(t, h, hywTestChatID, target)
 		reply := assertHYWReplyToTarget(t, ctx, target)
-		if !strings.Contains(reply, "没有这条内容的记录") {
+		if !strings.Contains(reply, "暂无该内容的记录") {
 			t.Errorf("reply = %q, want not-recorded copy", reply)
 		}
-		if strings.Contains(reply, "转发或引用") {
+		if strings.Contains(reply, "已豁免检测") {
 			t.Errorf("reply = %q, quote alone should not skip", reply)
 		}
 	})
@@ -639,7 +639,7 @@ func TestHYWSameContentButThisMessageMissing(t *testing.T) {
 	if reply != hywNotThisMsg {
 		t.Errorf("reply = %q, want %q", reply, hywNotThisMsg)
 	}
-	if strings.Contains(reply, "这次发出了提醒") {
+	if strings.Contains(reply, "此次已发送提醒") {
 		t.Errorf("reply = %q, must not claim this message was alerted", reply)
 	}
 }
@@ -651,7 +651,7 @@ func TestHYWReplyToBot(t *testing.T) {
 
 	ctx, _ := runHYW(t, h, hywTestChatID, target)
 	reply := assertHYWReplyToTarget(t, ctx, target)
-	if !strings.Contains(reply, "机器人发送") {
+	if !strings.Contains(reply, "机器人发送的消息") {
 		t.Errorf("reply = %q, want bot explanation", reply)
 	}
 	t.Logf("hyw bot reply: %s", reply)
@@ -668,14 +668,14 @@ func TestHYWSkipReasons(t *testing.T) {
 			target: func() *telebot.Message {
 				return hywTextMessage(hywTestChatID, 1, "hi", 10)
 			},
-			want: "太短",
+			want: "未达到检测下限",
 		},
 		{
 			name: "repeated char",
 			target: func() *telebot.Message {
 				return hywTextMessage(hywTestChatID, 1, "哈哈哈哈哈哈哈哈哈哈", 11)
 			},
-			want: "同一个字",
+			want: "单字符重复",
 		},
 		{
 			name: "mention only",
@@ -686,7 +686,7 @@ func TestHYWSkipReasons(t *testing.T) {
 				}
 				return msg
 			},
-			want: "只有 @",
+			want: "仅含 @ 提及",
 		},
 		{
 			name: "mention only rich",
@@ -707,7 +707,7 @@ func TestHYWSkipReasons(t *testing.T) {
 				}
 				return msg
 			},
-			want: "只有 @",
+			want: "仅含 @ 提及",
 		},
 		{
 			name: "mention only channel forward",
@@ -723,21 +723,21 @@ func TestHYWSkipReasons(t *testing.T) {
 				}
 				return msg
 			},
-			want: "只有 @",
+			want: "仅含 @ 提及",
 		},
 		{
 			name: "command",
 			target: func() *telebot.Message {
 				return hywTextMessage(hywTestChatID, 1, "/mars_rank", 12)
 			},
-			want: "命令",
+			want: "命令消息",
 		},
 		{
 			name: "empty content",
 			target: func() *telebot.Message {
 				return hywTextMessage(hywTestChatID, 1, "", 13)
 			},
-			want: "没有可记录",
+			want: "有效内容",
 		},
 		{
 			name: "unsupported audio",
@@ -746,7 +746,7 @@ func TestHYWSkipReasons(t *testing.T) {
 				msg.Audio = &telebot.Audio{File: telebot.File{UniqueID: "audio"}}
 				return msg
 			},
-			want: "这类消息不会记录",
+			want: "该类型消息",
 		},
 		{
 			name: "exempt gif animation",
@@ -756,7 +756,7 @@ func TestHYWSkipReasons(t *testing.T) {
 				msg.Caption = "a long caption that must not become a text content key"
 				return msg
 			},
-			want: "这类消息不会记录",
+			want: "该类型消息",
 		},
 		{
 			name: "exempt gif document",
@@ -769,7 +769,7 @@ func TestHYWSkipReasons(t *testing.T) {
 				}
 				return msg
 			},
-			want: "这类消息不会记录",
+			want: "该类型消息",
 		},
 		{
 			name: "sticker stays unsupported",
@@ -778,7 +778,7 @@ func TestHYWSkipReasons(t *testing.T) {
 				msg.Sticker = &telebot.Sticker{File: telebot.File{UniqueID: "sticker"}}
 				return msg
 			},
-			want: "这类消息不会记录",
+			want: "该类型消息",
 		},
 	}
 
@@ -805,7 +805,7 @@ func TestHYWOnlyCurrentChat(t *testing.T) {
 	target := hywTextMessage(hywTestChatID, 1, "hyw other chat please respond", 10)
 	ctx, _ := runHYW(t, h, hywTestChatID, target)
 	reply := assertHYWReplyToTarget(t, ctx, target)
-	if !strings.Contains(reply, "没有这条内容的记录") {
+	if !strings.Contains(reply, "暂无该内容的记录") {
 		t.Errorf("reply = %q, want no cross-chat match", reply)
 	}
 }
@@ -898,10 +898,10 @@ func TestDeriveHYWDecisionRules(t *testing.T) {
 		PendingPair:         &pendingFalse,
 	}
 	logs := []models.ForwardLog{{TargetMsgID: 10}, {TargetMsgID: 16}}
-	if got := deriveHYWDecision(record, logs, 10); got != "这是第一次出现，只记录，没有提醒。" {
+	if got := deriveHYWDecision(record, logs, 10); got != "此条为首次出现，仅作记录，未发送提醒。" {
 		t.Errorf("first occurrence = %q, want first-seen copy", got)
 	}
-	if got := deriveHYWDecision(record, logs, 16); got != "这次发出了提醒。" {
+	if got := deriveHYWDecision(record, logs, 16); got != "此次已发送提醒。" {
 		t.Errorf("latest successful alert = %q, want sent-alert copy", got)
 	}
 
@@ -909,10 +909,10 @@ func TestDeriveHYWDecisionRules(t *testing.T) {
 	record.ForwardCount = 3
 	record.PendingPair = &pendingTrue
 	logs = []models.ForwardLog{{TargetMsgID: 10}, {TargetMsgID: 16}, {TargetMsgID: 22}}
-	if got := deriveHYWDecision(record, logs, 16); !strings.Contains(got, "后面又出现过同样的内容") {
+	if got := deriveHYWDecision(record, logs, 16); !strings.Contains(got, "此后该内容再次出现") {
 		t.Errorf("non-latest = %q, want unknown", got)
 	}
-	if got := deriveHYWDecision(record, logs, 22); !strings.Contains(got, "看不出来") {
+	if got := deriveHYWDecision(record, logs, 22); !strings.Contains(got, "无法确认") {
 		t.Errorf("latest pending = %q, want unknown", got)
 	}
 
@@ -923,10 +923,10 @@ func TestDeriveHYWDecisionRules(t *testing.T) {
 		PendingPair:         &pendingTrue,
 	}
 	adjacentLogs := []models.ForwardLog{{TargetMsgID: 10}, {TargetMsgID: 15}}
-	if got := deriveHYWDecision(adjacentRecord, adjacentLogs, 15); got != "和上一条挨得很近，所以没有提醒。" {
+	if got := deriveHYWDecision(adjacentRecord, adjacentLogs, 15); got != "与前一次出现间隔过近（属于连续重复），仅作计数，未发送提醒。" {
 		t.Errorf("adjacent = %q, want adjacent copy", got)
 	}
-	if got := deriveHYWDecision(adjacentRecord, nil, 15); !strings.Contains(got, "单次记录已经不在了") {
+	if got := deriveHYWDecision(adjacentRecord, nil, 15); !strings.Contains(got, "单次流水记录已不存在") {
 		t.Errorf("missing log = %q, want unknown", got)
 	}
 }
