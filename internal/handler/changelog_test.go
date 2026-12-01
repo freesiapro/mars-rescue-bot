@@ -161,15 +161,15 @@ func TestFormatChangelogChunks(t *testing.T) {
 		}
 		for _, wantText := range []string{
 			"📣 更新日志（最近 3 条）",
+			"2026-12-01 · 全面优化应用文案并强化火星救援风格",
 			"2026-11-22 · 豁免 GIF 动图检测",
 			"2026-11-13 · 调整多语言短文本检测阈值",
-			"2026-11-12 · 支持识别隐藏来源的本群转发",
 		} {
 			if !strings.Contains(got, wantText) {
 				t.Errorf("formatChangelogChunks(3) = %q, want containing %q", got, wantText)
 			}
 		}
-		if strings.Contains(got, "2026-11-09") {
+		if strings.Contains(got, "2026-11-12") {
 			t.Errorf("formatChangelogChunks(3) = %q, should stop after three entries", got)
 		}
 	})
@@ -199,8 +199,8 @@ func TestFormatChangelogChunks(t *testing.T) {
 		}
 		for _, wantText := range []string{
 			"单次最多展示 10 条更新日志，以下为最近记录：",
-			"📣 更新日志（最近 9 条）",
-			"2026-11-22 · 豁免 GIF 动图检测",
+			"📣 更新日志（最近 10 条）",
+			"2026-12-01 · 全面优化应用文案并强化火星救援风格",
 			"2026-11-04 · 支持富文本、连续重复豁免、普通转发检测与 /hyw 查询",
 		} {
 			if !strings.Contains(got, wantText) {
@@ -319,25 +319,25 @@ func TestHandleChangelog(t *testing.T) {
 		{
 			name:       "default",
 			args:       nil,
-			wantText:   []string{"📣 更新日志（最近 1 条）", "2026-11-22 · 豁免 GIF 动图检测", "GIF 动图现与贴纸一致，不再参与重复内容检测，发送任意次数均不触发提醒，亦不计入重复发送统计。"},
-			absentText: []string{"2026-11-13", "单次最多展示 10 条更新日志，以下为最近记录："},
+			wantText:   []string{"📣 更新日志（最近 1 条）", "2026-12-01 · 全面优化应用文案并强化火星救援风格", "全面重写机器人面向用户的提示、说明与历史更新日志，统一为书面、准确且易于理解的表述。"},
+			absentText: []string{"2026-11-22", "单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:       "three",
 			args:       []string{"3"},
-			wantText:   []string{"📣 更新日志（最近 3 条）", "2026-11-22", "2026-11-13", "2026-11-12"},
-			absentText: []string{"2026-11-09", "单次最多展示 10 条更新日志，以下为最近记录："},
+			wantText:   []string{"📣 更新日志（最近 3 条）", "2026-12-01", "2026-11-22", "2026-11-13"},
+			absentText: []string{"2026-11-12", "单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:       "exact max has no cap notice",
 			args:       []string{"10"},
-			wantText:   []string{"📣 更新日志（最近 9 条）", "2026-11-04"},
+			wantText:   []string{"📣 更新日志（最近 10 条）", "2026-11-04"},
 			absentText: []string{"单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:     "over max",
 			args:     []string{"99"},
-			wantText: []string{"单次最多展示 10 条更新日志，以下为最近记录：", "📣 更新日志（最近 9 条）"},
+			wantText: []string{"单次最多展示 10 条更新日志，以下为最近记录：", "📣 更新日志（最近 10 条）"},
 		},
 		{
 			name:        "invalid",
