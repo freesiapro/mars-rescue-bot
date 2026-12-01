@@ -161,15 +161,15 @@ func TestFormatChangelogChunks(t *testing.T) {
 		}
 		for _, wantText := range []string{
 			"📣 更新日志（最近 3 条）",
+			"2026-12-01 · 优化重复内容判定规则，减少误报与漏报",
 			"2026-12-01 · 全面优化应用文案并强化火星救援风格",
 			"2026-11-22 · 豁免 GIF 动图检测",
-			"2026-11-13 · 调整多语言短文本检测阈值",
 		} {
 			if !strings.Contains(got, wantText) {
 				t.Errorf("formatChangelogChunks(3) = %q, want containing %q", got, wantText)
 			}
 		}
-		if strings.Contains(got, "2026-11-12") {
+		if strings.Contains(got, "2026-11-13") {
 			t.Errorf("formatChangelogChunks(3) = %q, should stop after three entries", got)
 		}
 	})
@@ -183,7 +183,7 @@ func TestFormatChangelogChunks(t *testing.T) {
 		if strings.Contains(got, "单次最多展示 10 条更新日志，以下为最近记录：") {
 			t.Errorf("formatChangelogChunks(10) = %q, should not contain the cap notice", got)
 		}
-		for _, entry := range changelogEntries {
+		for _, entry := range changelogEntries[:MaxChangelogN] {
 			if !strings.Contains(got, entry.Date) || !strings.Contains(got, entry.Title) {
 				t.Errorf("formatChangelogChunks(10) = %q, missing %s / %s", got, entry.Date, entry.Title)
 			}
@@ -200,8 +200,8 @@ func TestFormatChangelogChunks(t *testing.T) {
 		for _, wantText := range []string{
 			"单次最多展示 10 条更新日志，以下为最近记录：",
 			"📣 更新日志（最近 10 条）",
-			"2026-12-01 · 全面优化应用文案并强化火星救援风格",
-			"2026-11-04 · 支持富文本、连续重复豁免、普通转发检测与 /hyw 查询",
+			"2026-12-01 · 优化重复内容判定规则，减少误报与漏报",
+			"2026-11-05 · 纳入纯链接检测并豁免纯 @ 消息",
 		} {
 			if !strings.Contains(got, wantText) {
 				t.Errorf("formatChangelogChunks(capped) = %q, want containing %q", got, wantText)
@@ -211,7 +211,7 @@ func TestFormatChangelogChunks(t *testing.T) {
 }
 
 func TestChangelogCorrectedCopy(t *testing.T) {
-	got := changelogText(formatChangelogChunks(changelogEntries, MaxChangelogN, false))
+	got := changelogText(formatChangelogChunks(changelogEntries, len(changelogEntries), false))
 	for _, want := range []string{
 		"本周榜与本月榜原有按配置时区周一及每月 1 日起算的规则保持不变，本次修复了日期边界附近的统计偏差。",
 		"回复消息时，若当前内容与被回复消息完全一致（相同文本或同一文件），同样予以跳过。",
@@ -319,20 +319,20 @@ func TestHandleChangelog(t *testing.T) {
 		{
 			name:       "default",
 			args:       nil,
-			wantText:   []string{"📣 更新日志（最近 1 条）", "2026-12-01 · 全面优化应用文案并强化火星救援风格", "全面重写机器人面向用户的提示、说明与历史更新日志，统一为书面、准确且易于理解的表述。"},
+			wantText:   []string{"📣 更新日志（最近 1 条）", "2026-12-01 · 优化重复内容判定规则，减少误报与漏报", "改进 URL 识别与规范化"},
 			absentText: []string{"2026-11-22", "单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:       "three",
 			args:       []string{"3"},
-			wantText:   []string{"📣 更新日志（最近 3 条）", "2026-12-01", "2026-11-22", "2026-11-13"},
-			absentText: []string{"2026-11-12", "单次最多展示 10 条更新日志，以下为最近记录："},
+			wantText:   []string{"📣 更新日志（最近 3 条）", "2026-12-01", "2026-11-22"},
+			absentText: []string{"2026-11-13", "单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:       "exact max has no cap notice",
 			args:       []string{"10"},
-			wantText:   []string{"📣 更新日志（最近 10 条）", "2026-11-04"},
-			absentText: []string{"单次最多展示 10 条更新日志，以下为最近记录："},
+			wantText:   []string{"📣 更新日志（最近 10 条）", "2026-11-05"},
+			absentText: []string{"2026-11-04", "单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:     "over max",

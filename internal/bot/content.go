@@ -97,16 +97,8 @@ func fingerprintMessage(msg *telebot.Message, secret string) MessageContent {
 		return MessageContent{SkipDecision: DecisionNoContent}
 	}
 
-	if text == "" {
-		if messageHasContent(msg) {
-			return MessageContent{SkipDecision: DecisionUnsupportedType}
-		}
-		return MessageContent{SkipDecision: DecisionNoContent}
-	}
-
-	// 纯链接消息单独使用链接键。它没有“普通文字”，不能走文本内容分下限，
-	// 否则 URL 会在内容分计算里被剥掉而误判为太短。
-	if urls, ok := messageLinkURLs(msg); ok {
+	urls, pureLink := extractMessageURLs(msg)
+	if pureLink && len(urls) > 0 {
 		key := linkContentKey(secret, urls)
 		return MessageContent{
 			Key:     key,
@@ -116,14 +108,33 @@ func fingerprintMessage(msg *telebot.Message, secret string) MessageContent {
 		}
 	}
 
+	if text == "" {
+		if messageHasContent(msg) {
+			return MessageContent{SkipDecision: DecisionUnsupportedType}
+		}
+		return MessageContent{SkipDecision: DecisionNoContent}
+	}
+
 	normalized := textnorm.Normalize(text)
 	if normalized == "" {
 		return MessageContent{SkipDecision: DecisionNoContent}
 	}
-	if !textnorm.HasEnoughContent(normalized) {
+	scoreNormalized := textnorm.Normalize(messageTextWithoutMentions(msg))
+	if !textnorm.HasEnoughContent(scoreNormalized) {
+		// 短评或感叹词附带链接（如“卧槽 https://...”、“看这个 https://...”）：
+		// 文本自身不足 10 分时，回退按链接集合去重；达到 10 分的长评则继续走文本键。
+		if len(urls) > 0 {
+			key := linkContentKey(secret, urls)
+			return MessageContent{
+				Key:     key,
+				Hash:    contentKeyHash(secret, key),
+				Kind:    "link",
+				KeyType: "链接",
+			}
+		}
 		return MessageContent{SkipDecision: DecisionShortTextSkipped}
 	}
-	if textnorm.IsRepeatedSingleRune(normalized) {
+	if textnorm.IsRepeatedSpam(normalized) || textnorm.IsRepeatedSpam(scoreNormalized) {
 		return MessageContent{SkipDecision: DecisionRepeatedCharSkipped}
 	}
 

@@ -514,3 +514,43 @@ func TestProcessorChannelForwardMentionOnlyDoesNotWrite(t *testing.T) {
 		})
 	}
 }
+
+func TestAnalyzeMessageContentMentionDoesNotInflateScore(t *testing.T) {
+	plain := mentionTextMessage("@Alice @Bob @Charlie 收到谢谢", 661)
+	addEntity(plain, telebot.EntityMention, "@Alice")
+	addEntity(plain, telebot.EntityMention, "@Bob")
+	addEntity(plain, telebot.EntityMention, "@Charlie")
+
+	rich := decodeRichMessage(t, `{
+		"message_id": 662,
+		"rich_message": {"blocks": [
+			{"type": "paragraph", "text": [
+				{"type": "mention", "username": "Alice"}, " ",
+				{"type": "mention", "username": "Bob"}, " ",
+				{"type": "mention", "username": "Charlie"}, " 收到谢谢"
+			]}
+		]}
+	}`)
+
+	for name, msg := range map[string]*telebot.Message{"plain": plain, "rich": rich} {
+		content := AnalyzeMessageContent(msg, contentTestSecret)
+		if content.Key != "" || content.SkipDecision != DecisionShortTextSkipped {
+			t.Errorf("%s content = %+v, want short_text_skipped without key", name, content)
+		}
+	}
+}
+
+func TestAnalyzeMessageContentMentionPlusSpamSkipped(t *testing.T) {
+	for _, text := range []string{
+		"@Alice 哈哈哈哈哈哈哈哈哈哈",
+		"@Alice 6 6 6 6 6",
+		"@Alice ha ha ha ha ha",
+	} {
+		msg := mentionTextMessage(text, 663)
+		addEntity(msg, telebot.EntityMention, "@Alice")
+		content := AnalyzeMessageContent(msg, contentTestSecret)
+		if content.Key != "" || content.SkipDecision != DecisionRepeatedCharSkipped {
+			t.Errorf("%q content = %+v, want repeated_char_skipped without key", text, content)
+		}
+	}
+}

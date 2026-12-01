@@ -166,3 +166,45 @@ func TestAdjacentRepeatChainDoesNotFlipPairing(t *testing.T) {
 		t.Errorf("PendingPair = %v, want false after the second post-chain alert", record.PendingPair)
 	}
 }
+
+func TestAdjacentRepeatTimeWindowBoundary(t *testing.T) {
+	t.Run("within 3 minutes is exempt", func(t *testing.T) {
+		p, _, _ := setupProcessor(t)
+		p.adjacentRepeatGap = AdjacentRepeatGap
+		rec := &replyRecorder{}
+
+		m1 := textMessage(testChatID, 1, "A", "adjacent window content stays here", 10)
+		m1.Unixtime = 1_700_000_000
+		m2 := textMessage(testChatID, 2, "B", "adjacent window content stays here", 13)
+		m2.Unixtime = 1_700_000_120 // +2 minutes
+		if err := p.ProcessMessage(m1, "trace", rec.reply); err != nil {
+			t.Fatalf("m1 error = %v", err)
+		}
+		if err := p.ProcessMessage(m2, "trace", rec.reply); err != nil {
+			t.Fatalf("m2 error = %v", err)
+		}
+		if len(rec.messages) != 0 {
+			t.Errorf("replies = %#v, want none within 3 minutes", rec.messages)
+		}
+	})
+
+	t.Run("over 3 minutes alerts even with small msg id gap", func(t *testing.T) {
+		p, _, _ := setupProcessor(t)
+		p.adjacentRepeatGap = AdjacentRepeatGap
+		rec := &replyRecorder{}
+
+		m1 := textMessage(testChatID, 1, "A", "adjacent window expired content here", 10)
+		m1.Unixtime = 1_700_000_000
+		m2 := textMessage(testChatID, 2, "B", "adjacent window expired content here", 13)
+		m2.Unixtime = 1_700_000_240 // +4 minutes
+		if err := p.ProcessMessage(m1, "trace", rec.reply); err != nil {
+			t.Fatalf("m1 error = %v", err)
+		}
+		if err := p.ProcessMessage(m2, "trace", rec.reply); err != nil {
+			t.Fatalf("m2 error = %v", err)
+		}
+		if len(rec.messages) != 1 {
+			t.Fatalf("replies = %#v, want 1 when over 3 minutes", rec.messages)
+		}
+	})
+}

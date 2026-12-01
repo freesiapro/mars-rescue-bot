@@ -347,6 +347,46 @@ func TestCountUserOccurrencesAndLastOccurrence(t *testing.T) {
 	if has {
 		t.Error("LastUserOccurrence(none) has = true, want false")
 	}
+
+	// 只有首次出现（非重复）的用户，LastUserOccurrence 应返回 has=false。
+	onlyFirstRec := &models.ForwardRecord{ChatID: chatID, ContentKey: "only-first", FirstTargetMsgID: 100}
+	if err := r.db.Create(onlyFirstRec).Error; err != nil {
+		t.Fatalf("create only-first record: %v", err)
+	}
+	if err := r.db.Create(&models.ForwardLog{
+		RecordID:    onlyFirstRec.ID,
+		SenderID:    10,
+		TargetMsgID: 100,
+		CreatedAt:   now.Add(-5 * time.Minute),
+	}).Error; err != nil {
+		t.Fatalf("create only-first log: %v", err)
+	}
+	if _, hasFirstOnly, err := r.LastUserOccurrence(chatID, 10); err != nil {
+		t.Fatalf("LastUserOccurrence(first only) error = %v", err)
+	} else if hasFirstOnly {
+		t.Error("LastUserOccurrence(first only) has = true, want false")
+	}
+
+	// user 7 随后发了一条新的首次出现消息，不应覆盖其“最近一次重复发送”时间（30 分钟前）。
+	newOrigRec := &models.ForwardRecord{ChatID: chatID, ContentKey: "new-orig", FirstTargetMsgID: 200}
+	if err := r.db.Create(newOrigRec).Error; err != nil {
+		t.Fatalf("create new-orig record: %v", err)
+	}
+	if err := r.db.Create(&models.ForwardLog{
+		RecordID:    newOrigRec.ID,
+		SenderID:    7,
+		TargetMsgID: 200,
+		CreatedAt:   now.Add(-1 * time.Minute),
+	}).Error; err != nil {
+		t.Fatalf("create new-orig log: %v", err)
+	}
+	lastAfterOrig, hasAfterOrig, err := r.LastUserOccurrence(chatID, 7)
+	if err != nil || !hasAfterOrig {
+		t.Fatalf("LastUserOccurrence(after new orig) = (%v, %v), want true", hasAfterOrig, err)
+	}
+	if diff := now.Sub(lastAfterOrig); diff < 29*time.Minute || diff > 31*time.Minute {
+		t.Errorf("lastAfterOrig = %v, want still about 30 minutes ago", lastAfterOrig)
+	}
 }
 
 func TestRankTimeWindowUsesAbsoluteTime(t *testing.T) {

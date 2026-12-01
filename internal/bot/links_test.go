@@ -116,13 +116,15 @@ func TestAnalyzeMessageContentMultipleLinksKeepOrder(t *testing.T) {
 	}
 }
 
-func TestAnalyzeMessageContentLinkCanonicalizationIsConservative(t *testing.T) {
-	const raw = "HTTPS://Example.COM/A/b?utm_source=x&b=2#Frag"
-	const lowered = "https://example.com/A/b?utm_source=x&b=2#Frag"
+func TestAnalyzeMessageContentLinkCanonicalization(t *testing.T) {
+	const raw = "HTTPS://Example.COM:443/A/b/?utm_source=x&b=2#Frag"
+	const normalized = "https://example.com/A/b?b=2"
 
 	same := []string{
 		raw,
-		lowered,
+		normalized,
+		"https://example.com/A/b?utm_source=y&b=2#OtherFrag/",
+		"https://example.com/A/b?b=2&utm_source=x#Frag",
 	}
 	base := AnalyzeMessageContent(linkMessage(same[0], 831), contentTestSecret)
 	if base.Key == "" {
@@ -135,16 +137,31 @@ func TestAnalyzeMessageContentLinkCanonicalizationIsConservative(t *testing.T) {
 		}
 	}
 
+	// 平台镜像与短链参数归一化
+	tweetA := AnalyzeMessageContent(linkMessage("https://twitter.com/OpenAI/status/123456?s=20&t=abc", 833), contentTestSecret)
+	tweetB := AnalyzeMessageContent(linkMessage("https://fxtwitter.com/openai/status/123456", 834), contentTestSecret)
+	if tweetA.Key == "" || tweetA.Key != tweetB.Key {
+		t.Errorf("twitter/fxtwitter keys = %q / %q, want equal", tweetA.Key, tweetB.Key)
+	}
+
+	ytA := AnalyzeMessageContent(linkMessage("https://youtu.be/dQw4w9WgXcQ?si=abc", 835), contentTestSecret)
+	ytB := AnalyzeMessageContent(linkMessage("https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=shared", 836), contentTestSecret)
+	if ytA.Key == "" || ytA.Key != ytB.Key {
+		t.Errorf("youtu.be/youtube keys = %q / %q, want equal", ytA.Key, ytB.Key)
+	}
+
+	// 非追踪差异与 SPA 路由 fragment 保持区分
 	different := []string{
-		"https://example.com/A/b?utm_source=x&b=2#Frag/",
-		"http://example.com/A/b?utm_source=x&b=2#Frag",
-		"https://example.com/A/b?b=2&utm_source=x#Frag",
-		"https://www.example.com/A/b?utm_source=x&b=2#Frag",
+		"http://example.com/A/b?b=2",
+		"https://www.example.com/A/b?b=2",
+		"https://example.com/a/b?b=2",
+		"https://example.com/A/b?b=2#/route1",
+		"https://example.com/A/b?b=2#/route2",
 	}
 	for i, text := range different {
-		got := AnalyzeMessageContent(linkMessage(text, 833+i), contentTestSecret)
+		got := AnalyzeMessageContent(linkMessage(text, 837+i), contentTestSecret)
 		if got.Key == base.Key {
-			t.Errorf("key for %q = base key, want different (conservative normalization)", text)
+			t.Errorf("key for %q = base key, want different", text)
 		}
 	}
 }
@@ -160,14 +177,61 @@ func TestAnalyzeMessageContentLinkWithOtherTextStaysText(t *testing.T) {
 	}
 }
 
-func TestAnalyzeMessageContentShortTextWithLinkStillSkipped(t *testing.T) {
-	const text = "看 https://example.com/a/b"
-	content := AnalyzeMessageContent(linkMessage(text, 851), contentTestSecret)
-	if content.Key != "" {
-		t.Errorf("key = %q, want empty", content.Key)
+func TestAnalyzeMessageContentShortTextWithLinkUsesLinkKey(t *testing.T) {
+	const link = "https://example.com/a/b"
+	pure := AnalyzeMessageContent(linkMessage(link, 850), contentTestSecret)
+	for _, text := range []string{
+		"看 " + link,
+		"卧槽 " + link,
+		"@Bob " + link,
+	} {
+		content := AnalyzeMessageContent(linkMessage(text, 851), contentTestSecret)
+		if content.SkipDecision != "" {
+			t.Errorf("%q decision = %q, want no skip", text, content.SkipDecision)
+		}
+		if content.Kind != "link" || content.KeyType != "链接" {
+			t.Errorf("%q content = %+v, want link/链接", text, content)
+		}
+		if content.Key != pure.Key {
+			t.Errorf("%q key = %q, want matching pure link key %q", text, content.Key, pure.Key)
+		}
 	}
-	if content.SkipDecision != DecisionShortTextSkipped {
-		t.Errorf("decision = %q, want %q", content.SkipDecision, DecisionShortTextSkipped)
+}
+
+func TestAnalyzeMessageContentRichTextLink(t *testing.T) {
+	const targetURL = "https://example.com/post?utm_source=a"
+	pure := AnalyzeMessageContent(linkMessage(targetURL, 860), contentTestSecret)
+
+	richTextLink := &telebot.Message{
+		ID:     861,
+		Chat:   &telebot.Chat{ID: testChatID, Type: telebot.ChatSuperGroup},
+		Sender: &telebot.User{ID: 301, FirstName: "Linker"},
+		RichMessage: &telebot.RichMessage{Blocks: []telebot.RichBlock{{
+			Type: "paragraph",
+			Text: &telebot.RichText{
+				Kind: telebot.RichTextArray,
+				Parts: []telebot.RichText{
+					{Kind: telebot.RichTextPlain, Plain: "看下 "},
+					{
+						Kind: telebot.RichTextEntity,
+						Type: "text_link",
+						URL:  targetURL,
+						Text: &telebot.RichText{Kind: telebot.RichTextPlain, Plain: "这篇文章"},
+					},
+				},
+			},
+		}}},
+	}
+
+	content := AnalyzeMessageContent(richTextLink, contentTestSecret)
+	if content.Kind != "link" || content.KeyType != "链接" {
+		t.Errorf("rich text_link content = %+v, want link/链接", content)
+	}
+	if content.Key != pure.Key {
+		t.Errorf("rich text_link key = %q, want %q", content.Key, pure.Key)
+	}
+	if got := messageType(richTextLink); got != "link" {
+		t.Errorf("msg_type = %q, want link", got)
 	}
 }
 

@@ -128,7 +128,7 @@ func seedHYWMessage(t *testing.T, r *repo.Repo, msg *telebot.Message, adjacentGa
 	if isNew {
 		return record
 	}
-	if _, err := r.DecideAndLog(record, msg.ID, msg.Sender.ID, adjacentGap, msg.Unixtime); err != nil {
+	if _, err := r.DecideAndLog(record, msg.ID, msg.Sender.ID, adjacentGap, bot.AdjacentRepeatWindow, msg.Unixtime, time.Now()); err != nil {
 		t.Fatalf("DecideAndLog(msg %d) error = %v", msg.ID, err)
 	}
 	return record
@@ -472,7 +472,7 @@ func TestHYWUnknownDecisionDoesNotFabricate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("FindOrCreateRecord(msg %d) error = %v", msg.ID, err)
 		}
-		decision, err := r.DecideAndLog(record, msg.ID, msg.Sender.ID, 0, msg.Unixtime)
+		decision, err := r.DecideAndLog(record, msg.ID, msg.Sender.ID, 0, 0, msg.Unixtime, time.Now())
 		if err != nil {
 			t.Fatalf("DecideAndLog(msg %d) error = %v", msg.ID, err)
 		}
@@ -928,6 +928,23 @@ func TestDeriveHYWDecisionRules(t *testing.T) {
 	}
 	if got := deriveHYWDecision(adjacentRecord, nil, 15); !strings.Contains(got, "单次流水记录已不存在") {
 		t.Errorf("missing log = %q, want unknown", got)
+	}
+
+	// 消息 ID 相差不超过 5，但发送时间相隔超过 3 分钟时，不视为连续重复。
+	u1 := int64(1_700_000_000)
+	u2 := int64(1_700_000_300) // +5 分钟
+	nonAdjacentTimed := &models.ForwardRecord{
+		FirstTargetMsgID:    10,
+		LastOccurrenceMsgID: last(15),
+		ForwardCount:        2,
+		PendingPair:         &pendingFalse,
+	}
+	nonAdjacentLogs := []models.ForwardLog{
+		{TargetMsgID: 10, MessageUnix: &u1},
+		{TargetMsgID: 15, MessageUnix: &u2},
+	}
+	if got := deriveHYWDecision(nonAdjacentTimed, nonAdjacentLogs, 15); got != "此次已发送提醒。" {
+		t.Errorf("non-adjacent over time window = %q, want alerted copy", got)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gopkg.in/telebot.v4"
+	"mars-rescue-bot/internal/textnorm"
 )
 
 // 每条消息最终只产生一个 dedup decision 值。新增分支时必须同步更新 README。
@@ -30,6 +31,7 @@ const (
 	DecisionIgnoredUser           = "ignored_user"
 	DecisionDisabledChat          = "disabled_chat"
 	DecisionCooldownSuppressed    = "cooldown_suppressed"
+	DecisionAlbumAlertSuppressed  = "album_alert_suppressed"
 	DecisionSendFailedRolledBack  = "send_failed_rolled_back"
 	DecisionNoContent             = "no_content"
 	DecisionPrivateChat           = "private_chat"
@@ -158,9 +160,9 @@ func messageType(msg *telebot.Message) string {
 	if isChannelForward(msg) {
 		return "channel_forward"
 	}
-	// 纯链接优先于 rich_message：这类消息实际走链接键，msg_type 应与
-	// 内容键类型一致。含其它文字的富文本仍记为 rich_message。
-	if isPureLinkMessage(msg) {
+	// 实际走链接键的消息（纯链接或“短评 + 链接”）优先于 rich_message，
+	// 使 msg_type 与内容键类型保持一致；含长文本的富文本仍记为 rich_message。
+	if isLinkDedupMessage(msg) {
 		return "link"
 	}
 	if msg.RichMessage != nil {
@@ -192,6 +194,31 @@ func messageType(msg *telebot.Message) string {
 	default:
 		return "unknown"
 	}
+}
+
+func isLinkDedupMessage(msg *telebot.Message) bool {
+	if msg == nil || isChannelForward(msg) {
+		return false
+	}
+	text := messagePlainText(msg)
+	if strings.HasPrefix(text, "/") {
+		return false
+	}
+	if !messageHasNonTextPayload(msg) && messageMentionOnly(msg) {
+		return false
+	}
+	if isExemptGIF(msg) || msg.Photo != nil || msg.Video != nil || msg.Document != nil || msg.Audio != nil {
+		return false
+	}
+	urls, pureLink := extractMessageURLs(msg)
+	if len(urls) == 0 {
+		return false
+	}
+	if pureLink {
+		return true
+	}
+	scoreNormalized := textnorm.Normalize(messageTextWithoutMentions(msg))
+	return !textnorm.HasEnoughContent(scoreNormalized)
 }
 
 // messageMIMEType 返回 document / animation 的 MIME，供决策日志排查。

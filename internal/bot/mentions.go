@@ -309,3 +309,124 @@ func scanRichBlock(block *telebot.RichBlock, scan *mentionScan) {
 	}
 	scan.addRichText(block.Credit)
 }
+
+// messageTextWithoutMentions 返回去掉所有 @ 提及（mention / text_mention 实体
+// 及文本中形如 @username 的片段）后的消息纯文本，用于计算真实内容分。
+// 这样 @Alice @Bob @Charlie 不会替过短的回复凑够内容分阈值。
+func messageTextWithoutMentions(msg *telebot.Message) string {
+	if msg == nil {
+		return ""
+	}
+	if msg.RichMessage != nil {
+		return strings.TrimSpace(richBlocksTextWithoutMentions(msg.RichMessage.Blocks))
+	}
+	remaining, _ := stripMentionEntities(msg.Text, msg.Entities)
+	remaining, _ = stripAtUsernames(remaining)
+	return strings.TrimSpace(remaining)
+}
+
+func richBlocksTextWithoutMentions(blocks []telebot.RichBlock) string {
+	if len(blocks) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(blocks))
+	for i := range blocks {
+		if text := strings.TrimSpace(richBlockTextWithoutMentions(blocks[i])); text != "" {
+			parts = append(parts, text)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func richBlockTextWithoutMentions(block telebot.RichBlock) string {
+	switch block.Type {
+	case telebot.RichBlockDivider, telebot.RichBlockAnchor:
+		return ""
+	case telebot.RichBlockMath:
+		cleaned, _ := stripAtUsernames(block.Expression)
+		return cleaned
+	case telebot.RichBlockList:
+		parts := make([]string, 0, len(block.Items))
+		for _, item := range block.Items {
+			if text := richBlocksTextWithoutMentions(item.Blocks); text != "" {
+				parts = append(parts, text)
+			}
+		}
+		return strings.Join(parts, "\n")
+	case telebot.RichBlockTable:
+		var parts []string
+		for _, row := range block.Cells {
+			cells := make([]string, 0, len(row))
+			for _, cell := range row {
+				if text := strings.TrimSpace(richTextWithoutMentions(cell.Text)); text != "" {
+					cells = append(cells, text)
+				}
+			}
+			if len(cells) > 0 {
+				parts = append(parts, strings.Join(cells, " "))
+			}
+		}
+		if block.TableCaption != nil {
+			if text := strings.TrimSpace(richTextWithoutMentions(block.TableCaption)); text != "" {
+				parts = append(parts, text)
+			}
+		}
+		return strings.Join(parts, "\n")
+	}
+
+	var parts []string
+	appendPart := func(text string) {
+		if text = strings.TrimSpace(text); text != "" {
+			parts = append(parts, text)
+		}
+	}
+	if block.Text != nil {
+		appendPart(richTextWithoutMentions(block.Text))
+	}
+	if block.Summary != nil {
+		appendPart(richTextWithoutMentions(block.Summary))
+	}
+	if nested := richBlocksTextWithoutMentions(block.Blocks); nested != "" {
+		appendPart(nested)
+	}
+	if block.Caption != nil {
+		appendPart(richTextWithoutMentions(&block.Caption.Text))
+		if block.Caption.Credit != nil {
+			appendPart(richTextWithoutMentions(block.Caption.Credit))
+		}
+	}
+	if block.Credit != nil {
+		appendPart(richTextWithoutMentions(block.Credit))
+	}
+	return strings.Join(parts, "\n")
+}
+
+func richTextWithoutMentions(rt *telebot.RichText) string {
+	if rt == nil {
+		return ""
+	}
+	switch rt.Kind {
+	case telebot.RichTextPlain:
+		cleaned, _ := stripAtUsernames(rt.Plain)
+		return cleaned
+	case telebot.RichTextArray:
+		var b strings.Builder
+		for i := range rt.Parts {
+			b.WriteString(richTextWithoutMentions(&rt.Parts[i]))
+		}
+		return b.String()
+	default: // RichTextEntity
+		switch rt.Type {
+		case telebot.RichMention, telebot.RichTextMentionType, telebot.RichAnchor:
+			return ""
+		case telebot.RichCustomEmoji:
+			cleaned, _ := stripAtUsernames(rt.AlternativeText)
+			return cleaned
+		case telebot.RichMathematicalExpression:
+			cleaned, _ := stripAtUsernames(rt.Expression)
+			return cleaned
+		default:
+			return richTextWithoutMentions(rt.Text)
+		}
+	}
+}

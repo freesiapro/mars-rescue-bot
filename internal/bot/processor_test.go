@@ -1323,7 +1323,7 @@ func TestProcessorSkipsTextBelowMinimumContent(t *testing.T) {
 		text string
 	}{
 		{"too short", "hi"},
-		{"url with too little text", "看 https://example.com/a/b"},
+		{"short chinese", "太短了"},
 		{"emoji only", "👍👍👍👍"},
 		{"punctuation only", "！！！！"},
 		{"command with bot suffix", "/mars_rank@some_bot"},
@@ -1859,5 +1859,86 @@ func TestFormatUserStats(t *testing.T) {
 
 	if out := FormatUserStats(0, 0, 0, time.Time{}, loc); !strings.Contains(out, "暂无火星记录") {
 		t.Errorf("FormatUserStats(empty) = %q, want empty message", out)
+	}
+}
+
+func TestProcessorShortCommentWithLinkDedupesAsLink(t *testing.T) {
+	p, _, db := setupProcessor(t)
+	rec := &replyRecorder{}
+
+	msg1 := textMessage(testChatID, 1, "Alice", "看 https://example.com/a/b", 10)
+	msg2 := textMessage(testChatID, 2, "Bob", "卧槽 https://example.com/a/b?utm_source=chat", 11)
+	if err := p.ProcessMessage(msg1, "trace", rec.reply); err != nil {
+		t.Fatalf("first ProcessMessage() error = %v", err)
+	}
+	if err := p.ProcessMessage(msg2, "trace", rec.reply); err != nil {
+		t.Fatalf("second ProcessMessage() error = %v", err)
+	}
+
+	if len(rec.messages) != 1 || !strings.Contains(rec.messages[0], "该链接") {
+		t.Fatalf("replies = %#v, want one link alert", rec.messages)
+	}
+	var records int64
+	db.Model(&models.ForwardRecord{}).Count(&records)
+	if records != 1 {
+		t.Errorf("records = %d, want 1", records)
+	}
+}
+
+func TestProcessorAlbumSuppressesDuplicateAlertsInSameGroup(t *testing.T) {
+	p, _, _ := setupProcessor(t)
+	buf := captureDecisionLog(t, p)
+	rec := &replyRecorder{}
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	p.now = func() time.Time { return now }
+	p.albums.now = func() time.Time { return now }
+
+	newPhoto := func(id int, userID int64, uniqueID, albumID string) *telebot.Message {
+		msg := textMessage(testChatID, userID, "User", "", id)
+		msg.Photo = &telebot.Photo{File: telebot.File{UniqueID: uniqueID}}
+		msg.AlbumID = albumID
+		return msg
+	}
+
+	// 首次发送相册的两张图片：静默记录。
+	for i, uid := range []string{"album-p1", "album-p2"} {
+		if err := p.ProcessMessage(newPhoto(10+i, 1, uid, "album-1"), "trace", rec.reply); err != nil {
+			t.Fatalf("first album photo %d error = %v", i, err)
+		}
+	}
+	if len(rec.messages) != 0 {
+		t.Fatalf("replies after first album = %#v, want none", rec.messages)
+	}
+
+	// 再次转发同一组相册的两张图片：第一张发提醒，第二张被相册去重抑制。
+	for i, uid := range []string{"album-p1", "album-p2"} {
+		if err := p.ProcessMessage(newPhoto(20+i, 2, uid, "album-2"), "trace", rec.reply); err != nil {
+			t.Fatalf("second album photo %d error = %v", i, err)
+		}
+	}
+	if len(rec.messages) != 1 {
+		t.Fatalf("replies after repeated album = %d, want 1", len(rec.messages))
+	}
+
+	lines := readDecisions(t, buf)
+	if len(lines) != 4 {
+		t.Fatalf("decision lines = %d, want 4", len(lines))
+	}
+	if lines[2].Decision != DecisionAlerted {
+		t.Errorf("third decision = %q, want %q", lines[2].Decision, DecisionAlerted)
+	}
+	if lines[3].Decision != DecisionAlbumAlertSuppressed {
+		t.Errorf("fourth decision = %q, want %q", lines[3].Decision, DecisionAlbumAlertSuppressed)
+	}
+
+	// 超过 TTL 后同一 AlbumID 不再被抑制（独立相册照常提醒）。
+	now = now.Add(defaultAlbumTTL + time.Second)
+	for i, uid := range []string{"album-p3", "album-p3"} {
+		if err := p.ProcessMessage(newPhoto(30+i, 3, uid, "album-2"), "trace", rec.reply); err != nil {
+			t.Fatalf("post-ttl photo %d error = %v", i, err)
+		}
+	}
+	if len(rec.messages) != 2 {
+		t.Errorf("replies after TTL = %d, want 2", len(rec.messages))
 	}
 }
