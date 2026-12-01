@@ -199,11 +199,11 @@ func isChannelForward(msg *telebot.Message) bool {
 func mediaContentKey(msg *telebot.Message) (key, subject string, ok bool) {
 	switch {
 	case msg.Photo != nil && msg.Photo.UniqueID != "":
-		return "media:photo:" + msg.Photo.UniqueID, "这张图", true
+		return "media:photo:" + msg.Photo.UniqueID, "该图片", true
 	case msg.Video != nil && msg.Video.UniqueID != "":
-		return "media:video:" + msg.Video.UniqueID, "这段视频", true
+		return "media:video:" + msg.Video.UniqueID, "该视频", true
 	case msg.Document != nil && msg.Document.UniqueID != "":
-		return "media:document:" + msg.Document.UniqueID, "这个文件", true
+		return "media:document:" + msg.Document.UniqueID, "该文件", true
 	}
 	return "", "", false
 }
@@ -286,40 +286,54 @@ func (p *Processor) formatDuplicate(chat *telebot.Chat, event *duplicateEvent, m
 		who = formatMention(event.sender)
 	}
 
-	prefix := fmt.Sprintf("🚨 火星救援！%s，%s", who, event.subject())
+	subject := event.subject()
+	prefix := fmt.Sprintf("🚨 火星救援｜%s，", who)
 
 	firstSenderID := event.record.FirstSenderID
 	if firstSenderID <= 0 {
-		return prefix + "群里早就有人发过了"
+		return prefix + "星际延迟提醒：" + subject + "早已在本群登陆，首发档案已不可考。"
 	}
 
 	firstSeen := p.formatFirstSeen(event.record.CreatedAt)
 	linkHTML := ""
 	if link, ok := messageLink(chat, event.record.FirstTargetMsgID); ok {
-		linkHTML = fmt.Sprintf("<a href=\"%s\">回现场</a>", html.EscapeString(link))
+		linkHTML = fmt.Sprintf("<a href=\"%s\">定位原消息</a>", html.EscapeString(link))
 	}
 
 	var sb strings.Builder
 	sb.WriteString(prefix)
 	if event.sender != nil && event.sender.ID == firstSenderID {
-		sb.WriteString("你自己")
+		sb.WriteString("火星回声提醒：")
+		if firstSeen != "" {
+			sb.WriteString("您已于 ")
+			sb.WriteString(firstSeen)
+			sb.WriteString(" 亲自发送过")
+			sb.WriteString(subject)
+		} else {
+			sb.WriteString("您此前已亲自发送过")
+			sb.WriteString(subject)
+		}
 	} else {
 		firstSender := p.names.Name(chat, firstSenderID)
 		if firstSender == "" {
 			firstSender = fmt.Sprintf("用户 %d", firstSenderID)
 		}
-		sb.WriteString(" ")
+		sb.WriteString("星际延迟提醒：")
+		sb.WriteString(subject)
+		sb.WriteString("已由 ")
 		sb.WriteString(html.EscapeString(firstSender))
+		if firstSeen != "" {
+			sb.WriteString(" 于 ")
+			sb.WriteString(firstSeen)
+		}
+		sb.WriteString(" 率先送达本群")
 	}
-	if firstSeen != "" {
-		sb.WriteString(" ")
-		sb.WriteString(firstSeen)
-	}
-	sb.WriteString(" 就发过了")
 	if linkHTML != "" {
-		sb.WriteString("，")
+		sb.WriteString("（")
 		sb.WriteString(linkHTML)
+		sb.WriteString("）")
 	}
+	sb.WriteString("。")
 	return sb.String()
 }
 
@@ -353,14 +367,16 @@ func FormatShortTime(t, now time.Time, loc *time.Location) string {
 func (e *duplicateEvent) subject() string {
 	switch e.kind {
 	case "channel":
-		return "这条转发"
+		return "该频道转发"
+	case "link":
+		return "该链接"
 	case "media":
 		if e.mediaSubject != "" {
 			return e.mediaSubject
 		}
-		return "这条"
+		return "该媒体"
 	default:
-		return "这条"
+		return "该内容"
 	}
 }
 
@@ -407,14 +423,14 @@ func formatDisplayName(user *telebot.User) string {
 		}
 	}
 	if name == "" {
-		name = "某位群友"
+		name = "该成员"
 	}
 	return html.EscapeString(name)
 }
 
 func formatMention(user *telebot.User) string {
 	if user == nil {
-		return "某位群友"
+		return "该成员"
 	}
 	return fmt.Sprintf("<a href=\"tg://user?id=%d\">%s</a>", user.ID, formatDisplayName(user))
 }
@@ -424,11 +440,11 @@ func FormatRankList(stats []models.UserStats, chat *telebot.Chat, chatTitle, per
 		periodLabel = "本周"
 	}
 	if len(stats) == 0 {
-		return fmt.Sprintf("📊 %s暂无火星次数", periodLabel)
+		return fmt.Sprintf("📡 %s暂无火星记录，全员与地球信号同步良好。", periodLabel)
 	}
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("🏆 <b>%s</b> 火星次数榜（%s）\n\n", html.EscapeString(chatTitle), periodLabel))
+	sb.WriteString(fmt.Sprintf("🏆 <b>%s · 火星驻留榜（%s）</b>\n<i>按群内重复发送次数统计</i>\n\n", html.EscapeString(chatTitle), periodLabel))
 	for i, s := range stats {
 		name := resolver.Name(chat, s.UserID)
 		if name == "" {
@@ -452,7 +468,7 @@ func FormatRankList(stats []models.UserStats, chat *telebot.Chat, chatTitle, per
 // FormatUserStats 展示某用户在本群的本周、本月、累计重复出现次数与最近一次时间。
 func FormatUserStats(weekCount, monthCount, totalCount int64, last time.Time, loc *time.Location) string {
 	if totalCount == 0 {
-		return "📊 你在本群还没有火星次数。"
+		return "📡 您在本群暂无火星记录，与地球保持实时同步。"
 	}
 	if loc == nil {
 		loc = time.UTC
@@ -461,6 +477,6 @@ func FormatUserStats(weekCount, monthCount, totalCount int64, last time.Time, lo
 	if !last.IsZero() {
 		lastText = last.In(loc).Format("2006-01-02 15:04")
 	}
-	return fmt.Sprintf("📊 <b>你的火星次数</b>\n本周：%d 次\n本月：%d 次\n累计：%d 次\n最近一次：%s",
+	return fmt.Sprintf("🛰 <b>个人火星档案</b>\n<i>统计您在本群的重复发送次数</i>\n\n• 本周：%d 次\n• 本月：%d 次\n• 累计：%d 次\n• 最近一次：%s",
 		weekCount, monthCount, totalCount, html.EscapeString(lastText))
 }

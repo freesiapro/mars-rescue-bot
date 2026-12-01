@@ -73,23 +73,28 @@ func (h *CommandHandler) handleStart(c telebot.Context) error {
 		"user_id", sender.ID,
 	)
 	return c.Reply(
-		"🚀 火星救援已就位。\n\n" +
-			"同样的文字、图片、文件或频道转发再次出现时，会发出救援提醒。通常隔一次提醒一次；挨得很近的连刷只计数，不提醒。设置了提醒间隔时，间隔内不再提醒。\n" +
-			"第一次出现只记录，不计入火星次数。哈哈哈哈、666666 这类同一个字的刷屏不记录。\n" +
-			"文字忽略大小写和标点。频道转发按原帖识别。转发本群里已经出现过的那一条，或回复时贴出同一内容，不记录。从别处转来的相同内容仍会提醒。\n\n" +
-			"/hyw - 回复一条消息，查看是否已记录、共出现几次（含第一次），以及这次有没有提醒（只读）\n" +
-			"/changelog - 查看最近的更新，可附加正整数，默认 1 条，最多 10 条\n" +
-			"/mars_rank - 本群火星次数，可加 week、month 或 all，默认本周\n" +
-			"/mars_me - 查看自己的火星次数\n" +
-			"/mars_privacy - 查看数据保存与保留说明\n" +
-			"/mars_status - 查看本群设置（管理员）\n" +
-			"/mars_off - 关闭本群检测（管理员）\n" +
-			"/mars_on - 开启本群检测（管理员）\n" +
-			"/mars_cooldown - 设置提醒最短间隔（秒），0–86400，0 为不间隔（管理员）\n" +
-			"/mars_mention - on 或 off，提醒中是否 @ 人（管理员）\n" +
-			"/mars_ignore - 忽略某用户之后的重复内容。回复对方，或填写数字 ID（管理员）\n" +
-			"/mars_unignore - 取消忽略。回复对方，或填写数字 ID（管理员）\n" +
-			"/mars_ignore_list - 查看忽略名单（管理员）",
+		"🚀 <b>火星救援指挥部已就绪</b>\n\n"+
+			"本机器人驻守群聊，专司监测星际信号延迟。当群内再次出现相同内容时，机器人将及时发出「火星救援」提醒，并为各位成员记录火星档案（即重复发送次数）。\n\n"+
+			"<b>检测规则</b>\n"+
+			"• <b>适用范围</b>：文本（含富文本）、纯链接、图片、视频、文件及频道转发。\n"+
+			"• <b>触发方式</b>：首次出现仅记录，不提醒，也不计入重复次数；同一内容通常每隔一次触发一次提醒（第 2、4、6… 次）。紧邻的连续重复仅计数，不提醒；冷却间隔内不重复提醒。\n"+
+			"• <b>匹配与豁免</b>：文本忽略大小写、全半角及标点差异，过短文本、纯表情、单字符重复及仅含 @ 提及的消息不记录；GIF 动图、贴纸、音频与命令不参与检测；频道转发按原帖识别；再次转发本群已记录消息或回复并重复原消息内容时不记录，从其他会话转发的相同内容仍会检测。\n\n"+
+			"<b>常用命令</b>\n"+
+			"/hyw — 回复一条消息，查询其记录状态、累计出现次数（含首次）及本次提醒情况（只读）\n"+
+			"/mars_rank — 查看本群火星驻留榜（重复发送排行），支持附加 <code>week</code>、<code>month</code> 或 <code>all</code>（默认本周）\n"+
+			"/mars_me — 查看个人在本群的火星档案（重复发送统计）\n"+
+			"/mars_privacy — 查看数据收集范围与保留策略\n"+
+			"/changelog — 查看更新日志，支持附加正整数指定条数（默认 1 条，最多 10 条）\n\n"+
+			"<b>管理员命令</b>\n"+
+			"/mars_status — 查看本群当前配置\n"+
+			"/mars_on — 开启本群重复检测\n"+
+			"/mars_off — 关闭本群重复检测\n"+
+			"/mars_cooldown — 设置提醒冷却间隔（0–86400 秒，0 表示不限）\n"+
+			"/mars_mention — 设置提醒时是否提及发送者（<code>on</code> / <code>off</code>）\n"+
+			"/mars_ignore — 将指定成员加入忽略名单（回复其消息或提供数字用户 ID）\n"+
+			"/mars_unignore — 将指定成员移出忽略名单（回复其消息或提供数字用户 ID）\n"+
+			"/mars_ignore_list — 查看本群忽略名单",
+		telebot.ModeHTML,
 	)
 }
 
@@ -131,7 +136,7 @@ func (h *CommandHandler) handleRank(c telebot.Context) error {
 			"trace_id", traceID,
 			"user_id", msg.Sender.ID,
 		)
-		return c.Reply("请在群聊中使用此命令。")
+		return c.Reply("此命令仅支持在群聊中使用。")
 	}
 
 	chatTitle := msg.Chat.Title
@@ -149,7 +154,7 @@ func (h *CommandHandler) handleRank(c telebot.Context) error {
 			"chat_id", msg.Chat.ID,
 			"error", err.Error(),
 		)
-		return c.Reply("获取排行榜失败，请稍后重试。")
+		return c.Reply("获取排行榜数据失败，请稍后重试。")
 	}
 
 	text := bot.FormatRankList(stats, msg.Chat, chatTitle, period.label(), h.names)
@@ -164,7 +169,7 @@ func (h *CommandHandler) handleMe(c telebot.Context) error {
 		return nil
 	}
 	if msg.Chat.Type == telebot.ChatPrivate {
-		return c.Reply("请在群聊中使用此命令。")
+		return c.Reply("此命令仅支持在群聊中使用。")
 	}
 
 	slog.Info("处理 /mars_me 命令",
@@ -176,19 +181,19 @@ func (h *CommandHandler) handleMe(c telebot.Context) error {
 	now := h.now()
 	weekCount, err := h.repo.CountUserOccurrences(msg.Chat.ID, msg.Sender.ID, weekStart(now, h.statsLoc))
 	if err != nil {
-		return h.commandError(c, "读取本周火星次数失败", err)
+		return h.commandError(c, "读取本周重复发送统计失败", err)
 	}
 	monthCount, err := h.repo.CountUserOccurrences(msg.Chat.ID, msg.Sender.ID, monthStart(now, h.statsLoc))
 	if err != nil {
-		return h.commandError(c, "读取本月火星次数失败", err)
+		return h.commandError(c, "读取本月重复发送统计失败", err)
 	}
 	totalCount, err := h.repo.CountUserOccurrences(msg.Chat.ID, msg.Sender.ID, time.Time{})
 	if err != nil {
-		return h.commandError(c, "读取累计火星次数失败", err)
+		return h.commandError(c, "读取累计重复发送统计失败", err)
 	}
 	last, _, err := h.repo.LastUserOccurrence(msg.Chat.ID, msg.Sender.ID)
 	if err != nil {
-		return h.commandError(c, "读取最近一次记录失败", err)
+		return h.commandError(c, "读取最近发送记录失败", err)
 	}
 
 	return c.Reply(bot.FormatUserStats(weekCount, monthCount, totalCount, last, h.statsLoc), telebot.ModeHTML)
@@ -204,7 +209,7 @@ func (h *CommandHandler) handleOff(c telebot.Context) error {
 	if err := h.repo.SetChatEnabled(msg.Chat.ID, false, msg.Sender.ID); err != nil {
 		return h.commandError(c, "关闭本群检测失败", err)
 	}
-	return c.Reply("✅ 已关闭本群检测，不再记录也不提醒。用 /mars_on 重新开启。")
+	return c.Reply("✅ 已关闭本群重复内容检测，火星救援雷达已休眠。关闭期间将不再记录消息或发送提醒；如需恢复，请发送 /mars_on。")
 }
 
 func (h *CommandHandler) handleOn(c telebot.Context) error {
@@ -215,7 +220,7 @@ func (h *CommandHandler) handleOn(c telebot.Context) error {
 	if err := h.repo.SetChatEnabled(msg.Chat.ID, true, msg.Sender.ID); err != nil {
 		return h.commandError(c, "开启本群检测失败", err)
 	}
-	return c.Reply("✅ 已开启本群检测。")
+	return c.Reply("✅ 已开启本群重复内容检测，火星救援雷达恢复值守。")
 }
 
 func (h *CommandHandler) handleStatus(c telebot.Context) error {
@@ -225,11 +230,11 @@ func (h *CommandHandler) handleStatus(c telebot.Context) error {
 	}
 	settings, err := h.repo.GetChatSettings(msg.Chat.ID)
 	if err != nil {
-		return h.commandError(c, "读取本群设置失败", err)
+		return h.commandError(c, "读取本群配置失败", err)
 	}
 	ignoredCount, err := h.repo.CountIgnoredUsers(msg.Chat.ID)
 	if err != nil {
-		return h.commandError(c, "读取忽略名单失败", err)
+		return h.commandError(c, "读取忽略名单人数失败", err)
 	}
 	return c.Reply(formatStatus(settings, ignoredCount), telebot.ModeHTML)
 }
@@ -245,12 +250,12 @@ func (h *CommandHandler) handleIgnore(c telebot.Context) error {
 	}
 	added, err := h.repo.AddIgnoredUser(msg.Chat.ID, target, msg.Sender.ID)
 	if err != nil {
-		return h.commandError(c, "添加忽略名单失败", err)
+		return h.commandError(c, "更新忽略名单失败", err)
 	}
 	if !added {
-		return c.Reply(fmt.Sprintf("用户 %d 已在忽略名单中。", target))
+		return c.Reply(fmt.Sprintf("用户 %d 已在忽略名单中，无需重复添加。", target))
 	}
-	return c.Reply(fmt.Sprintf("已忽略用户 %d 之后的重复内容。", target))
+	return c.Reply(fmt.Sprintf("✅ 已将用户 %d 加入忽略名单，此后将不再检测其发送的内容。", target))
 }
 
 func (h *CommandHandler) handleUnignore(c telebot.Context) error {
@@ -264,12 +269,12 @@ func (h *CommandHandler) handleUnignore(c telebot.Context) error {
 	}
 	removed, err := h.repo.RemoveIgnoredUser(msg.Chat.ID, target)
 	if err != nil {
-		return h.commandError(c, "移除忽略名单失败", err)
+		return h.commandError(c, "移除忽略名单成员失败", err)
 	}
 	if !removed {
-		return c.Reply(fmt.Sprintf("用户 %d 不在忽略名单中。", target))
+		return c.Reply(fmt.Sprintf("用户 %d 当前不在忽略名单中。", target))
 	}
-	return c.Reply(fmt.Sprintf("已取消忽略用户 %d。", target))
+	return c.Reply(fmt.Sprintf("✅ 已将用户 %d 移出忽略名单，此后将恢复对其内容的检测。", target))
 }
 
 func (h *CommandHandler) handleIgnoreList(c telebot.Context) error {
@@ -294,12 +299,12 @@ func (h *CommandHandler) handleCooldown(c telebot.Context) error {
 		return c.Reply(err.Error(), telebot.ModeHTML)
 	}
 	if err := h.repo.SetChatCooldown(msg.Chat.ID, seconds, msg.Sender.ID); err != nil {
-		return h.commandError(c, "设置提醒间隔失败", err)
+		return h.commandError(c, "设置提醒冷却间隔失败", err)
 	}
 	if seconds == 0 {
-		return c.Reply("⏱ 已取消提醒间隔，该提醒时会立即发送。")
+		return c.Reply("⏱ 已取消提醒冷却间隔，符合条件的重复内容将立即提醒。")
 	}
-	return c.Reply(fmt.Sprintf("⏱ 提醒间隔已设为 %d 秒。", seconds))
+	return c.Reply(fmt.Sprintf("⏱ 已将提醒冷却间隔设为 %d 秒。", seconds))
 }
 
 func (h *CommandHandler) handleMention(c telebot.Context) error {
@@ -312,12 +317,12 @@ func (h *CommandHandler) handleMention(c telebot.Context) error {
 		return c.Reply(err.Error(), telebot.ModeHTML)
 	}
 	if err := h.repo.SetChatMention(msg.Chat.ID, enabled, msg.Sender.ID); err != nil {
-		return h.commandError(c, "设置 @ 提醒失败", err)
+		return h.commandError(c, "设置提及提醒失败", err)
 	}
 	if enabled {
-		return c.Reply("提醒中会 @ 重复发送的人。")
+		return c.Reply("✅ 已开启提及功能，发送提醒时将 @ 重复发送者。")
 	}
-	return c.Reply("提醒中不再 @ 人。")
+	return c.Reply("✅ 已关闭提及功能，发送提醒时将不再 @ 重复发送者。")
 }
 
 // authorize 校验群聊与管理员身份。失败时已回复用户，返回 ok=false。
@@ -327,11 +332,11 @@ func (h *CommandHandler) authorize(c telebot.Context) (*telebot.Message, bool) {
 		return nil, false
 	}
 	if msg.Chat.Type == telebot.ChatPrivate {
-		_ = c.Reply("请在群聊中使用此命令。")
+		_ = c.Reply("此命令仅支持在群聊中使用。")
 		return nil, false
 	}
 	if msg.Sender == nil {
-		_ = c.Reply("无法确认发送者。")
+		_ = c.Reply("无法识别发送者身份，操作已取消。")
 		return nil, false
 	}
 
@@ -343,11 +348,11 @@ func (h *CommandHandler) authorize(c telebot.Context) (*telebot.Message, bool) {
 			"user_id", msg.Sender.ID,
 			"error", err.Error(),
 		)
-		_ = c.Reply("无法确认管理员身份，请稍后重试。")
+		_ = c.Reply("无法验证管理员权限，请稍后重试。")
 		return nil, false
 	}
 	if !ok {
-		_ = c.Reply("仅群主或管理员可使用此命令。")
+		_ = c.Reply("权限不足，此命令仅限群主或管理员使用。")
 		return nil, false
 	}
 	return msg, true
@@ -362,30 +367,30 @@ func (h *CommandHandler) commandError(c telebot.Context, action string, err erro
 }
 
 func formatStatus(settings *models.ChatSettings, ignoredCount int64) string {
-	state := "开启"
+	state := "已开启"
 	if !settings.Enabled {
-		state = "关闭"
+		state = "已关闭"
 	}
-	mention := "开启"
+	mention := "已开启"
 	if !settings.MentionEnabled {
-		mention = "关闭"
+		mention = "已关闭"
 	}
 	cooldown := fmt.Sprintf("%d 秒", settings.CooldownSeconds)
 	if settings.CooldownSeconds == 0 {
-		cooldown = "0 秒（不间隔）"
+		cooldown = "0 秒（不限）"
 	}
 	var sb strings.Builder
-	sb.WriteString("⚙️ <b>本群设置</b>\n")
-	sb.WriteString(fmt.Sprintf("检测：%s\n", state))
-	sb.WriteString(fmt.Sprintf("提醒间隔：%s\n", cooldown))
-	sb.WriteString(fmt.Sprintf("@ 提醒：%s\n", mention))
-	sb.WriteString(fmt.Sprintf("忽略名单：%d 人", ignoredCount))
+	sb.WriteString("⚙️ <b>本群配置</b>\n\n")
+	sb.WriteString(fmt.Sprintf("• 检测状态：%s\n", state))
+	sb.WriteString(fmt.Sprintf("• 提醒冷却：%s\n", cooldown))
+	sb.WriteString(fmt.Sprintf("• 提及发送者：%s\n", mention))
+	sb.WriteString(fmt.Sprintf("• 忽略名单：%d 人", ignoredCount))
 	return sb.String()
 }
 
 func formatIgnoreList(ignored []models.ChatIgnoredUser) string {
 	if len(ignored) == 0 {
-		return "本群忽略名单为空。"
+		return "当前群聊忽略名单为空。"
 	}
 
 	shown := ignored
@@ -394,12 +399,12 @@ func formatIgnoreList(ignored []models.ChatIgnoredUser) string {
 	}
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("🙈 <b>本群忽略名单</b>（%d 人）\n\n", len(ignored)))
+	sb.WriteString(fmt.Sprintf("🙈 <b>本群忽略名单</b>（共 %d 人）\n\n", len(ignored)))
 	for i, item := range shown {
 		sb.WriteString(fmt.Sprintf("%d. <code>%d</code>\n", i+1, item.UserID))
 	}
 	if len(ignored) > len(shown) {
-		sb.WriteString(fmt.Sprintf("仅显示前 %d 人。\n", ignoreListLimit))
+		sb.WriteString(fmt.Sprintf("\n注：名单过长，当前仅展示前 %d 人。\n", ignoreListLimit))
 	}
 	return sb.String()
 }

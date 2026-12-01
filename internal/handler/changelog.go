@@ -24,7 +24,7 @@ const (
 	changelogContinuation = "（续）\n"
 )
 
-var errChangelogUsage = errors.New("参数需为正整数，例如 /changelog 或 /changelog 3。")
+var errChangelogUsage = errors.New("参数格式错误。请提供正整数以指定查询条数，例如：/changelog 或 /changelog 3。")
 
 // ChangelogEntry 是一条面向群友的更新记录。
 type ChangelogEntry struct {
@@ -95,14 +95,14 @@ func formatChangelogChunks(entries []ChangelogEntry, n int, capped bool) []strin
 		n = len(entries)
 	}
 	if n == 0 {
-		return []string{"📣 还没有更新记录。"}
+		return []string{"📣 暂无更新日志。"}
 	}
 
 	var prefix strings.Builder
 	if capped {
-		fmt.Fprintf(&prefix, "一次最多显示 %d 条，以下为最近的更新：\n\n", MaxChangelogN)
+		fmt.Fprintf(&prefix, "单次最多展示 %d 条更新日志，以下为最近记录：\n\n", MaxChangelogN)
 	}
-	fmt.Fprintf(&prefix, "📣 最近 %d 次更新\n", n)
+	fmt.Fprintf(&prefix, "📣 更新日志（最近 %d 条）\n", n)
 
 	builder := changelogChunkBuilder{
 		limit:   changelogChunkLimit,

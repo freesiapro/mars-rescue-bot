@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	hywUsage       = "请先回复要查询的消息，再发送 /hyw。可以查看它有没有被记录、一共出现几次（含第一次），以及这次有没有提醒。"
-	hywPrivateHint = "请在群聊中回复消息后使用 /hyw，私聊无法查询。"
+	hywUsage       = "请回复需要查询的消息并发送 /hyw，以只读方式查看该内容的记录状态、累计出现次数（含首次）及本次提醒情况。"
+	hywPrivateHint = "此命令仅支持在群聊中使用。请在群聊中回复目标消息后发送 /hyw。"
 	hywLookupError = "查询失败，请稍后重试。"
-	hywNotRecorded = "📒 本群没有这条内容的记录。可能当时没有检测到，或记录已超过保留期。"
-	hywNotThisMsg  = "📒 同样的内容在本群有记录，但这条消息本身不在其中。可能当时没有记上，或已经超过保留期。不能据此判断这条有没有被检测到或提醒。"
+	hywNotRecorded = "📒 本群暂无该内容的记录。可能发送时未启用检测、发送者位于忽略名单中，或历史记录已超过保留期。"
+	hywNotThisMsg  = "📒 本群存在相同内容的记录，但未包含此条消息。可能该消息发送时未被记录，或其单条流水已超过保留期，因此无法判断此条消息是否曾被检测或触发提醒。"
 )
 
 // handleHYW 是只读查询：根据被回复消息重新计算内容键，再查当前群的记录。
@@ -41,7 +41,7 @@ func (h *CommandHandler) handleHYW(c telebot.Context) error {
 		return c.Reply(hywUsage)
 	}
 	if target.Sender != nil && target.Sender.IsBot {
-		return sendHYWReply(c, target, "📒 机器人发送的消息不记录，也不会提醒。")
+		return sendHYWReply(c, target, "📒 机器人发送的消息不参与检测，不会记录或触发提醒。")
 	}
 
 	content, err := bot.PrepareMessageContent(target, h.dedupSecret, h.names, func(key string) ([]models.ForwardLog, error) {
@@ -83,23 +83,23 @@ func sendHYWReply(c telebot.Context, target *telebot.Message, text string) error
 func hywSkipReason(decision string) string {
 	switch decision {
 	case bot.DecisionBotIgnored:
-		return "📒 机器人发送的消息不记录，也不会提醒。"
+		return "📒 机器人发送的消息不参与检测，不会记录或触发提醒。"
 	case bot.DecisionCommand:
-		return "📒 命令不记录，也不会提醒。"
+		return "📒 命令消息不参与检测，不会记录或触发提醒。"
 	case bot.DecisionMentionOnly:
-		return "📒 这条只有 @，不记录，也不会提醒。"
+		return "📒 仅含 @ 提及的消息不参与检测，不会记录或触发提醒。"
 	case bot.DecisionShortTextSkipped:
-		return "📒 内容太短，或只有表情符号，不记录。"
+		return "📒 有效文本长度未达到检测下限（或仅含表情与符号），不会记录或触发提醒。"
 	case bot.DecisionRepeatedCharSkipped:
-		return "📒 同一个字重复刷屏，不记录。"
+		return "📒 单字符重复消息不参与检测，不会记录或触发提醒。"
 	case bot.DecisionNoContent:
-		return "📒 这条没有可记录的内容。"
+		return "📒 该消息不包含可供检测的有效内容，不会记录或触发提醒。"
 	case bot.DecisionUnsupportedType:
-		return "📒 这类消息不会记录，也不会提醒。"
+		return "📒 该类型消息（如贴纸、GIF 动图、音频等）不参与检测，不会记录或触发提醒。"
 	case bot.DecisionCitationSkipped:
-		return "📒 这条是转发或引用，不记录，也不会提醒。"
+		return "📒 该消息属于本群已记录内容的再次转发，或与所回复消息内容一致，已豁免检测，不会记录或触发提醒。"
 	default:
-		return "📒 这条消息不会记录，也不会提醒。"
+		return "📒 该消息不参与检测，不会记录或触发提醒。"
 	}
 }
 
@@ -140,10 +140,10 @@ func formatHYWLookup(record *models.ForwardRecord, logs []models.ForwardLog, tar
 	}
 
 	var sb strings.Builder
-	sb.WriteString("📒 这条已记录。\n")
-	fmt.Fprintf(&sb, "一共出现 %d 次（含第一次）。\n", record.ForwardCount)
-	fmt.Fprintf(&sb, "最早 %s，最近 %s。\n", first, latest)
-	sb.WriteString(deriveHYWDecision(record, logs, target.ID))
+	sb.WriteString("📒 查询结果：已记录\n")
+	fmt.Fprintf(&sb, "• 累计出现：%d 次（含首次出现）\n", record.ForwardCount)
+	fmt.Fprintf(&sb, "• 时间范围：首次 %s，最近 %s\n", first, latest)
+	fmt.Fprintf(&sb, "• 提醒状态：%s", deriveHYWDecision(record, logs, target.ID))
 	return sb.String()
 }
 
@@ -154,7 +154,7 @@ func formatHYWLookup(record *models.ForwardRecord, logs []models.ForwardLog, tar
 //   - 冷却抑制、发送失败和后续配对会让中间消息的决策无法从流水唯一还原。
 func deriveHYWDecision(record *models.ForwardRecord, logs []models.ForwardLog, targetMsgID int) string {
 	if record.FirstTargetMsgID == targetMsgID {
-		return "这是第一次出现，只记录，没有提醒。"
+		return "此条为首次出现，仅作记录，未发送提醒。"
 	}
 
 	index := -1
@@ -165,13 +165,13 @@ func deriveHYWDecision(record *models.ForwardRecord, logs []models.ForwardLog, t
 		}
 	}
 	if index < 0 {
-		return "这条消息的单次记录已经不在了，没法判断当时有没有提醒。"
+		return "此条消息的单次流水记录已不存在，无法确认当时是否发送提醒。"
 	}
 	if index == 0 {
-		return "更早的出现已经不在记录里，没法判断这次有没有提醒。"
+		return "更早的流水记录已清理，无法确认此次是否发送提醒。"
 	}
 	if delta := targetMsgID - logs[index-1].TargetMsgID; delta >= 0 && delta <= bot.AdjacentRepeatGap {
-		return "和上一条挨得很近，所以没有提醒。"
+		return "与前一次出现间隔过近（属于连续重复），仅作计数，未发送提醒。"
 	}
 
 	isLatest := false
@@ -181,12 +181,12 @@ func deriveHYWDecision(record *models.ForwardRecord, logs []models.ForwardLog, t
 		isLatest = logs[len(logs)-1].TargetMsgID == targetMsgID
 	}
 	if !isLatest {
-		return "后面又出现过同样的内容，没法判断这次有没有提醒。"
+		return "此后该内容再次出现，根据现有记录无法确认此次是否发送提醒。"
 	}
 	if hywEffectivePending(record) {
-		return "这次有没有发出提醒，现有记录看不出来。可能只做了记录，也可能提醒被间隔拦住，或当时没有发出去。"
+		return "根据现有记录无法确认此次是否发送提醒（可能处于静默记录轮次、被冷却间隔抑制，或发送时出现异常）。"
 	}
-	return "这次发出了提醒。"
+	return "此次已发送提醒。"
 }
 
 func hywEffectivePending(record *models.ForwardRecord) bool {

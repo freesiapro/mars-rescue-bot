@@ -138,7 +138,7 @@ func TestRankPeriodLabel(t *testing.T) {
 	tests := map[rankPeriod]string{
 		rankPeriodWeek:  "本周",
 		rankPeriodMonth: "本月",
-		rankPeriodAll:   "总榜",
+		rankPeriodAll:   "累计",
 	}
 	for period, want := range tests {
 		if got := period.label(); got != want {
@@ -228,7 +228,7 @@ func TestWeekStart(t *testing.T) {
 func TestFormatStatus(t *testing.T) {
 	settings := &models.ChatSettings{Enabled: true, CooldownSeconds: 30, MentionEnabled: false}
 	got := formatStatus(settings, 3)
-	for _, want := range []string{"⚙️", "检测：开启", "提醒间隔：30 秒", "@ 提醒：关闭", "忽略名单：3 人"} {
+	for _, want := range []string{"⚙️", "检测状态：已开启", "提醒冷却：30 秒", "提及发送者：已关闭", "忽略名单：3 人"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("formatStatus() = %q, want containing %q", got, want)
 		}
@@ -236,13 +236,13 @@ func TestFormatStatus(t *testing.T) {
 }
 
 func TestFormatIgnoreList(t *testing.T) {
-	if got := formatIgnoreList(nil); got != "本群忽略名单为空。" {
+	if got := formatIgnoreList(nil); got != "当前群聊忽略名单为空。" {
 		t.Errorf("empty list = %q", got)
 	}
 
 	ignored := []models.ChatIgnoredUser{{UserID: 11}, {UserID: 22}}
 	got := formatIgnoreList(ignored)
-	for _, want := range []string{"2 人", "<code>11</code>", "<code>22</code>"} {
+	for _, want := range []string{"共 2 人", "<code>11</code>", "<code>22</code>"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("formatIgnoreList() = %q, want containing %q", got, want)
 		}

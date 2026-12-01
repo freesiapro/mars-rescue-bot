@@ -145,7 +145,7 @@ func TestFormatChangelogChunks(t *testing.T) {
 		if got != want {
 			t.Fatalf("formatChangelogChunks(1) = %q, want %q", got, want)
 		}
-		for _, absent := range []string{"2026-11-09", "一次最多显示 10 条，以下为最近的更新："} {
+		for _, absent := range []string{"2026-11-09", "单次最多展示 10 条更新日志，以下为最近记录："} {
 			if strings.Contains(got, absent) {
 				t.Errorf("formatChangelogChunks(1) = %q, should not contain %q", got, absent)
 			}
@@ -160,16 +160,16 @@ func TestFormatChangelogChunks(t *testing.T) {
 			t.Fatalf("formatChangelogChunks(3) = %q, want %q", got, want)
 		}
 		for _, wantText := range []string{
-			"📣 最近 3 次更新",
-			"2026-11-22 · GIF 动图和贴纸一样不参与检测",
-			"2026-11-13 · 英文短句少参与检测，中文规则不变",
-			"2026-11-12 · 隐藏来源的本群消息转发也能识别",
+			"📣 更新日志（最近 3 条）",
+			"2026-12-01 · 全面优化应用文案并强化火星救援风格",
+			"2026-11-22 · 豁免 GIF 动图检测",
+			"2026-11-13 · 调整多语言短文本检测阈值",
 		} {
 			if !strings.Contains(got, wantText) {
 				t.Errorf("formatChangelogChunks(3) = %q, want containing %q", got, wantText)
 			}
 		}
-		if strings.Contains(got, "2026-11-09") {
+		if strings.Contains(got, "2026-11-12") {
 			t.Errorf("formatChangelogChunks(3) = %q, should stop after three entries", got)
 		}
 	})
@@ -180,7 +180,7 @@ func TestFormatChangelogChunks(t *testing.T) {
 		if got != expectedChangelog(changelogEntries, MaxChangelogN, false) {
 			t.Fatalf("formatChangelogChunks(10) = %q, want expected entries", got)
 		}
-		if strings.Contains(got, "一次最多显示 10 条，以下为最近的更新：") {
+		if strings.Contains(got, "单次最多展示 10 条更新日志，以下为最近记录：") {
 			t.Errorf("formatChangelogChunks(10) = %q, should not contain the cap notice", got)
 		}
 		for _, entry := range changelogEntries {
@@ -198,10 +198,10 @@ func TestFormatChangelogChunks(t *testing.T) {
 			t.Fatalf("formatChangelogChunks(capped) = %q, want %q", got, want)
 		}
 		for _, wantText := range []string{
-			"一次最多显示 10 条，以下为最近的更新：",
-			"📣 最近 9 次更新",
-			"2026-11-22 · GIF 动图和贴纸一样不参与检测",
-			"2026-11-04 · 富文本、连续刷屏、普通转发与 /hyw",
+			"单次最多展示 10 条更新日志，以下为最近记录：",
+			"📣 更新日志（最近 10 条）",
+			"2026-12-01 · 全面优化应用文案并强化火星救援风格",
+			"2026-11-04 · 支持富文本、连续重复豁免、普通转发检测与 /hyw 查询",
 		} {
 			if !strings.Contains(got, wantText) {
 				t.Errorf("formatChangelogChunks(capped) = %q, want containing %q", got, wantText)
@@ -213,9 +213,9 @@ func TestFormatChangelogChunks(t *testing.T) {
 func TestChangelogCorrectedCopy(t *testing.T) {
 	got := changelogText(formatChangelogChunks(changelogEntries, MaxChangelogN, false))
 	for _, want := range []string{
-		"本周榜和本月榜原本就按配置时区的周一开始、每月 1 日开始；本次修正了日期边界附近可能算错的问题。",
-		"回复一条消息时，如果本条内容与被回复的那条相同，同样跳过；文字相同或同一个文件都算。",
-		"同一内容连续刷屏时只记录、不提醒，也不会影响之后哪一次触发提醒；除该内容的第一次出现外，后续记录仍计入火星次数。",
+		"本周榜与本月榜原有按配置时区周一及每月 1 日起算的规则保持不变，本次修复了日期边界附近的统计偏差。",
+		"回复消息时，若当前内容与被回复消息完全一致（相同文本或同一文件），同样予以跳过。",
+		"同一内容紧邻连续重复发送时仅作记录而不触发提醒，亦不影响后续提醒节奏；除首次出现外，后续记录仍计入重复发送统计。",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("changelog copy missing %q", want)
@@ -303,7 +303,7 @@ func TestFormatChangelogChunksOversizedRecord(t *testing.T) {
 
 func TestFormatChangelogChunksNoEntries(t *testing.T) {
 	chunks := formatChangelogChunks(nil, 1, false)
-	if !slices.Equal(chunks, []string{"📣 还没有更新记录。"}) {
+	if !slices.Equal(chunks, []string{"📣 暂无更新日志。"}) {
 		t.Fatalf("chunks = %#v, want a single empty-state message", chunks)
 	}
 }
@@ -319,25 +319,25 @@ func TestHandleChangelog(t *testing.T) {
 		{
 			name:       "default",
 			args:       nil,
-			wantText:   []string{"📣 最近 1 次更新", "2026-11-22 · GIF 动图和贴纸一样不参与检测", "GIF 动图现在和贴纸一样，不参与重复检测；发多少次都不会提醒，也不会计入火星次数。"},
-			absentText: []string{"2026-11-13", "一次最多显示 10 条，以下为最近的更新："},
+			wantText:   []string{"📣 更新日志（最近 1 条）", "2026-12-01 · 全面优化应用文案并强化火星救援风格", "全面重写机器人面向用户的提示、说明与历史更新日志，统一为书面、准确且易于理解的表述。"},
+			absentText: []string{"2026-11-22", "单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:       "three",
 			args:       []string{"3"},
-			wantText:   []string{"📣 最近 3 次更新", "2026-11-22", "2026-11-13", "2026-11-12"},
-			absentText: []string{"2026-11-09", "一次最多显示 10 条，以下为最近的更新："},
+			wantText:   []string{"📣 更新日志（最近 3 条）", "2026-12-01", "2026-11-22", "2026-11-13"},
+			absentText: []string{"2026-11-12", "单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:       "exact max has no cap notice",
 			args:       []string{"10"},
-			wantText:   []string{"📣 最近 9 次更新", "2026-11-04"},
-			absentText: []string{"一次最多显示 10 条，以下为最近的更新："},
+			wantText:   []string{"📣 更新日志（最近 10 条）", "2026-11-04"},
+			absentText: []string{"单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:     "over max",
 			args:     []string{"99"},
-			wantText: []string{"一次最多显示 10 条，以下为最近的更新：", "📣 最近 9 次更新"},
+			wantText: []string{"单次最多展示 10 条更新日志，以下为最近记录：", "📣 更新日志（最近 10 条）"},
 		},
 		{
 			name:        "invalid",
@@ -463,14 +463,14 @@ func expectedChangelog(entries []ChangelogEntry, n int, capped bool) string {
 		n = len(entries)
 	}
 	if n == 0 {
-		return "📣 还没有更新记录。"
+		return "📣 暂无更新日志。"
 	}
 
 	var sb strings.Builder
 	if capped {
-		fmt.Fprintf(&sb, "一次最多显示 %d 条，以下为最近的更新：\n\n", MaxChangelogN)
+		fmt.Fprintf(&sb, "单次最多展示 %d 条更新日志，以下为最近记录：\n\n", MaxChangelogN)
 	}
-	fmt.Fprintf(&sb, "📣 最近 %d 次更新\n", n)
+	fmt.Fprintf(&sb, "📣 更新日志（最近 %d 条）\n", n)
 	for _, entry := range entries[:n] {
 		fmt.Fprintf(&sb, "\n%s · %s\n", entry.Date, entry.Title)
 		for _, bullet := range entry.Bullets {

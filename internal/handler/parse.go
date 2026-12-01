@@ -17,11 +17,11 @@ const (
 )
 
 var (
-	errCooldownUsage = errors.New("请提供秒数，例如 /mars_cooldown 30。范围为 0–86400，0 表示不间隔。")
-	errCooldownRange = errors.New("秒数须在 0 到 86400 之间。")
-	errMentionUsage  = errors.New("请使用 /mars_mention on 或 /mars_mention off。")
-	errIgnoreUsage   = errors.New("请回复目标用户的消息，或在命令后填写数字 ID。")
-	errRankUsage     = errors.New("请使用 /mars_rank、/mars_rank week、/mars_rank month 或 /mars_rank all。")
+	errCooldownUsage = errors.New("参数格式错误。请提供 0 至 86400 之间的整数秒数（0 表示不设冷却间隔），例如：/mars_cooldown 30。")
+	errCooldownRange = errors.New("参数超出范围。冷却间隔须为 0 至 86400 之间的整数（单位：秒）。")
+	errMentionUsage  = errors.New("参数格式错误。请使用 /mars_mention on 或 /mars_mention off。")
+	errIgnoreUsage   = errors.New("未指定目标成员。请回复该成员的消息，或在命令后附加其数字用户 ID。")
+	errRankUsage     = errors.New("参数格式错误。支持周期：/mars_rank（默认本周）、/mars_rank week、/mars_rank month 或 /mars_rank all。")
 )
 
 type rankPeriod string
@@ -37,7 +37,7 @@ func (p rankPeriod) label() string {
 	case rankPeriodMonth:
 		return "本月"
 	case rankPeriodAll:
-		return "总榜"
+		return "累计"
 	default:
 		return "本周"
 	}
