@@ -37,9 +37,11 @@ func TestRunOnceDeletesExpiredData(t *testing.T) {
 		}
 		return rec
 	}
+	nextMsgID := 0
 	createLog := func(recID uint64, senderID int64, createdAt time.Time) {
 		t.Helper()
-		log := &models.ForwardLog{RecordID: recID, SenderID: senderID, TargetMsgID: 1}
+		nextMsgID++
+		log := &models.ForwardLog{RecordID: recID, SenderID: senderID, TargetMsgID: nextMsgID}
 		if err := db.Create(log).Error; err != nil {
 			t.Fatalf("create log: %v", err)
 		}

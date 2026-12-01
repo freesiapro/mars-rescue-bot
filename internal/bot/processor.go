@@ -227,9 +227,6 @@ func mediaContentKey(msg *telebot.Message) (key, subject string, ok bool) {
 // logOccurrence 写入本次出现并在需要时返回提醒事件。
 func (p *Processor) logOccurrence(msg *telebot.Message, key, kind string, rec *decisionRecorder) (*duplicateEvent, error) {
 	rec.setKey(key)
-	if err := p.repo.UpsertUserStats(msg.Sender.ID); err != nil {
-		return nil, err
-	}
 
 	record, isNew, err := p.repo.FindOrCreateRecord(msg.Chat.ID, key, msg.ID, msg.Sender.ID, messageUnix(msg))
 	if err != nil {
@@ -244,6 +241,10 @@ func (p *Processor) logOccurrence(msg *telebot.Message, key, kind string, rec *d
 	decision, err := p.repo.DecideAndLog(record, msg.ID, msg.Sender.ID, p.adjacentRepeatGap, p.adjacentRepeatWindow, messageUnix(msg), p.currentTime())
 	if err != nil {
 		return nil, err
+	}
+	if decision.DuplicateDelivery {
+		rec.set(DecisionDuplicateDelivery)
+		return nil, nil
 	}
 	if !decision.Alert {
 		if decision.Adjacent {
@@ -378,19 +379,29 @@ func (p *Processor) formatFirstSeen(t time.Time) string {
 }
 
 // IsAdjacentRepeat 报告当前出现是否与前一条流水构成连续刷屏豁免：
-// 消息 ID 之差须落在 [0, AdjacentRepeatGap] 内，且在存在时间信息时时间差不超过 AdjacentRepeatWindow。
+// 两条不同消息的 ID 之差绝对值须落在 [1, AdjacentRepeatGap] 内，且在存在时间信息时
+// 时间差绝对值不超过 AdjacentRepeatWindow（以兼容并发乱序到达）。
 func IsAdjacentRepeat(prevMsgID, currMsgID int, prevUnix, currUnix *int64, prevAt, currAt time.Time) bool {
 	delta := currMsgID - prevMsgID
-	if delta < 0 || delta > AdjacentRepeatGap {
+	if delta < 0 {
+		delta = -delta
+	}
+	if delta == 0 || delta > AdjacentRepeatGap {
 		return false
 	}
 	if prevUnix != nil && *prevUnix > 0 && currUnix != nil && *currUnix > 0 {
 		diff := time.Duration(*currUnix-*prevUnix) * time.Second
-		return diff >= -time.Minute && diff <= AdjacentRepeatWindow
+		if diff < 0 {
+			diff = -diff
+		}
+		return diff <= AdjacentRepeatWindow
 	}
 	if !prevAt.IsZero() && !currAt.IsZero() {
 		diff := currAt.Sub(prevAt)
-		return diff >= -time.Minute && diff <= AdjacentRepeatWindow
+		if diff < 0 {
+			diff = -diff
+		}
+		return diff <= AdjacentRepeatWindow
 	}
 	return true
 }

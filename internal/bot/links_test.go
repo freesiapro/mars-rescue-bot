@@ -296,8 +296,8 @@ func TestProcessorCountsPureLinks(t *testing.T) {
 	if err := db.Model(&models.UserStats{}).Count(&stats).Error; err != nil {
 		t.Fatalf("count user stats: %v", err)
 	}
-	if stats != 1 {
-		t.Errorf("user_stats rows = %d, want 1", stats)
+	if stats != 0 {
+		t.Errorf("user_stats rows = %d, want 0", stats)
 	}
 
 	if strings.Contains(buf.String(), "example.com") {

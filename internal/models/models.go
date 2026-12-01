@@ -5,9 +5,9 @@ import "time"
 // ForwardRecord 记录群聊中被重复发送的内容。
 type ForwardRecord struct {
 	ID               uint64 `gorm:"primaryKey"`
-	ChatID           int64  `gorm:"notNull;index:idx_chat_key,unique"`
+	ChatID           int64  `gorm:"notNull;index:idx_chat_key,unique;index:idx_chat_forward_count,priority:1"`
 	ContentKey       string `gorm:"notNull;index:idx_chat_key,unique"` // "channel:123:456" / "text:abc..."
-	ForwardCount     int    `gorm:"default:1"`
+	ForwardCount     int    `gorm:"default:1;index:idx_chat_forward_count,priority:2"`
 	FirstTargetMsgID int
 	// FirstSenderID 是内容首次出现时的发送者。0 表示历史记录或未知。
 	FirstSenderID int64 `gorm:"default:0"`
@@ -34,9 +34,9 @@ func (ForwardRecord) TableName() string {
 // 排行榜只统计重复出现，会排除每条记录的第一条流水（首次出现）。
 type ForwardLog struct {
 	ID          uint64 `gorm:"primaryKey"`
-	RecordID    uint64 `gorm:"notNull;index;index:idx_record_sender"`
-	SenderID    int64  `gorm:"notNull;index:idx_record_sender"`
-	TargetMsgID int    `gorm:"notNull"`
+	RecordID    uint64 `gorm:"notNull;index:idx_record_sender,priority:1;uniqueIndex:idx_record_target_msg,priority:1"`
+	SenderID    int64  `gorm:"notNull;index:idx_record_sender,priority:2"`
+	TargetMsgID int    `gorm:"notNull;uniqueIndex:idx_record_target_msg,priority:2"`
 	// MessageUnix 是这条消息出现在群里时的 Telegram date（Unix 秒）。
 	// 只存数字时间，不存原文。为空表示升级前的旧流水，无法按“原作者 + 时间”辨认转发。
 	MessageUnix *int64    `gorm:"column:message_unix"`

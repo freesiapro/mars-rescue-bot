@@ -101,6 +101,11 @@ func Init() error {
 }
 
 func autoMigrate() error {
+	// 去重必须在 AutoMigrate 创建 (record_id, target_msg_id) 唯一索引之前执行，
+	// 否则包含历史重放脏数据的旧库会建索引失败。
+	if err := dedupForwardLogs(DB); err != nil {
+		return err
+	}
 	if err := DB.AutoMigrate(
 		&models.ForwardRecord{},
 		&models.ForwardLog{},
@@ -110,7 +115,111 @@ func autoMigrate() error {
 	); err != nil {
 		return err
 	}
-	return clearLegacyUserNames(DB)
+	if err := clearLegacyUserNames(DB); err != nil {
+		return err
+	}
+	if err := purgeLegacyAnimations(DB); err != nil {
+		return err
+	}
+	return dropRedundantIndexes(DB)
+}
+
+// dedupForwardLogs 清理旧版本因重放投递写入的重复 (record_id, target_msg_id) 流水，
+// 仅保留每组最早写入的那一条，并重算受影响记录的 forward_count 与 pending_pair。
+func dedupForwardLogs(db *gorm.DB) error {
+	if !db.Migrator().HasTable("forward_logs") || !db.Migrator().HasTable("forward_records") {
+		return nil
+	}
+
+	return db.Transaction(func(tx *gorm.DB) error {
+		var affectedIDs []uint64
+		if err := tx.Raw(`
+			SELECT DISTINCT record_id
+			FROM forward_logs
+			GROUP BY record_id, target_msg_id
+			HAVING COUNT(*) > 1
+		`).Scan(&affectedIDs).Error; err != nil {
+			return fmt.Errorf("find duplicate forward logs: %w", err)
+		}
+		if len(affectedIDs) == 0 {
+			return nil
+		}
+
+		delRes := tx.Exec(`
+			DELETE FROM forward_logs
+			WHERE id NOT IN (
+				SELECT MIN(id)
+				FROM forward_logs
+				GROUP BY record_id, target_msg_id
+			)
+		`)
+		if delRes.Error != nil {
+			return fmt.Errorf("delete duplicate forward logs: %w", delRes.Error)
+		}
+
+		if err := tx.Exec(`
+			UPDATE forward_records
+			SET forward_count = MAX(1, (
+				SELECT COUNT(*) FROM forward_logs WHERE forward_logs.record_id = forward_records.id
+			))
+			WHERE id IN ?
+		`, affectedIDs).Error; err != nil {
+			return fmt.Errorf("recompute deduplicated forward_count: %w", err)
+		}
+
+		if err := tx.Exec(`
+			UPDATE forward_records
+			SET pending_pair = 1
+			WHERE id IN ? AND forward_count = 1
+		`, affectedIDs).Error; err != nil {
+			return fmt.Errorf("restore deduplicated pending_pair: %w", err)
+		}
+
+		slog.Info("deduplicated replayed forward logs",
+			"logs_deleted", delRes.RowsAffected,
+			"records_updated", len(affectedIDs),
+		)
+		return nil
+	})
+}
+
+// purgeLegacyAnimations 删除豁免 GIF 动图前遗留的 media:animation:* 记录及其流水，
+// 避免历史动图继续影响排行榜与个人统计。
+func purgeLegacyAnimations(db *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		logsRes := tx.Exec(`
+			DELETE FROM forward_logs
+			WHERE record_id IN (
+				SELECT id FROM forward_records WHERE content_key LIKE 'media:animation:%'
+			)
+		`)
+		if logsRes.Error != nil {
+			return fmt.Errorf("delete legacy animation logs: %w", logsRes.Error)
+		}
+
+		recRes := tx.Exec(`
+			DELETE FROM forward_records WHERE content_key LIKE 'media:animation:%'
+		`)
+		if recRes.Error != nil {
+			return fmt.Errorf("delete legacy animation records: %w", recRes.Error)
+		}
+
+		if logsRes.RowsAffected > 0 || recRes.RowsAffected > 0 {
+			slog.Info("purged legacy animation records",
+				"records_deleted", recRes.RowsAffected,
+				"logs_deleted", logsRes.RowsAffected,
+			)
+		}
+		return nil
+	})
+}
+
+// dropRedundantIndexes 移除已被复合索引最左前缀覆盖的旧单列索引。
+func dropRedundantIndexes(db *gorm.DB) error {
+	if err := db.Exec(`DROP INDEX IF EXISTS idx_forward_logs_record_id`).Error; err != nil {
+		return fmt.Errorf("drop redundant index: %w", err)
+	}
+	return nil
 }
 
 // clearLegacyUserNames 清空旧版本写入 user_stats 的用户名和名字。
