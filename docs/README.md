@@ -18,4 +18,4 @@
 
 ## 许可证
 
-本项目采用 [WTFPL 许可证](../LICENSE)。
+本仓库当前版本采用 [MIT + NO CLAUDE License (MITNC-1.0)](../LICENSE)。此前按 [WTFPL](https://github.com/freesiapro/mars-rescue-bot/blob/90b25c40ae14ca5857aefe7617ba1bc39f65424e/LICENSE) 发布的版本不受本次变更影响；第三方组件保留各自的许可。
