@@ -31,7 +31,7 @@ func (f *fakeChangelogContext) Reply(what interface{}, _ ...interface{}) error {
 	if f.replyErr != nil {
 		return f.replyErr
 	}
-	f.replies = append(f.replies, fmt.Sprint(what))
+	f.replies = append(f.replies, changelogPayload(what))
 	return nil
 }
 
@@ -39,8 +39,15 @@ func (f *fakeChangelogContext) Send(what interface{}, _ ...interface{}) error {
 	if f.sendErr != nil {
 		return f.sendErr
 	}
-	f.sends = append(f.sends, fmt.Sprint(what))
+	f.sends = append(f.sends, changelogPayload(what))
 	return nil
+}
+
+func changelogPayload(what interface{}) string {
+	if message, ok := what.(*telebot.InputRichMessage); ok {
+		return message.HTML
+	}
+	return fmt.Sprint(what)
 }
 
 func TestParseChangelogN(t *testing.T) {
@@ -145,7 +152,7 @@ func TestFormatChangelogChunks(t *testing.T) {
 		if got != want {
 			t.Fatalf("formatChangelogChunks(1) = %q, want %q", got, want)
 		}
-		for _, absent := range []string{"2026-11-09", "单次最多展示 10 条更新日志，以下为最近记录："} {
+		for _, absent := range []string{changelogEntries[1].Title, "单次最多展示 10 条更新日志，以下为最近记录："} {
 			if strings.Contains(got, absent) {
 				t.Errorf("formatChangelogChunks(1) = %q, should not contain %q", got, absent)
 			}
@@ -161,15 +168,15 @@ func TestFormatChangelogChunks(t *testing.T) {
 		}
 		for _, wantText := range []string{
 			"📣 更新日志（最近 3 条）",
-			"2026-12-01 · 优化重复内容判定规则，减少误报与漏报",
-			"2026-12-01 · 全面优化应用文案并强化火星救援风格",
-			"2026-11-22 · 豁免 GIF 动图检测",
+			changelogEntries[0].Title,
+			changelogEntries[1].Title,
+			changelogEntries[2].Title,
 		} {
 			if !strings.Contains(got, wantText) {
 				t.Errorf("formatChangelogChunks(3) = %q, want containing %q", got, wantText)
 			}
 		}
-		if strings.Contains(got, "2026-11-13") {
+		if strings.Contains(got, changelogEntries[3].Title) {
 			t.Errorf("formatChangelogChunks(3) = %q, should stop after three entries", got)
 		}
 	})
@@ -200,8 +207,8 @@ func TestFormatChangelogChunks(t *testing.T) {
 		for _, wantText := range []string{
 			"单次最多展示 10 条更新日志，以下为最近记录：",
 			"📣 更新日志（最近 10 条）",
-			"2026-12-01 · 优化重复内容判定规则，减少误报与漏报",
-			"2026-11-05 · 纳入纯链接检测并豁免纯 @ 消息",
+			changelogEntries[0].Title,
+			changelogEntries[MaxChangelogN-1].Title,
 		} {
 			if !strings.Contains(got, wantText) {
 				t.Errorf("formatChangelogChunks(capped) = %q, want containing %q", got, wantText)
@@ -319,20 +326,20 @@ func TestHandleChangelog(t *testing.T) {
 		{
 			name:       "default",
 			args:       nil,
-			wantText:   []string{"📣 更新日志（最近 1 条）", "2026-12-01 · 优化重复内容判定规则，减少误报与漏报", "改进 URL 识别与规范化"},
-			absentText: []string{"2026-11-22", "单次最多展示 10 条更新日志，以下为最近记录："},
+			wantText:   []string{"📣 更新日志（最近 1 条）", changelogEntries[0].Title, "<b>双行提醒</b>"},
+			absentText: []string{changelogEntries[1].Title, "单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:       "three",
 			args:       []string{"3"},
-			wantText:   []string{"📣 更新日志（最近 3 条）", "2026-12-01", "2026-11-22"},
-			absentText: []string{"2026-11-13", "单次最多展示 10 条更新日志，以下为最近记录："},
+			wantText:   []string{"📣 更新日志（最近 3 条）", changelogEntries[1].Title, changelogEntries[2].Title},
+			absentText: []string{changelogEntries[3].Title, "单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:       "exact max has no cap notice",
 			args:       []string{"10"},
-			wantText:   []string{"📣 更新日志（最近 10 条）", "2026-11-05"},
-			absentText: []string{"2026-11-04", "单次最多展示 10 条更新日志，以下为最近记录："},
+			wantText:   []string{"📣 更新日志（最近 10 条）", changelogEntries[MaxChangelogN-1].Title},
+			absentText: []string{changelogEntries[MaxChangelogN].Title, "单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:     "over max",
@@ -408,8 +415,10 @@ func TestHandleChangelogSendsAllChunks(t *testing.T) {
 		t.Fatalf("sends = %d, want %d: %#v", len(ctx.sends), len(wantChunks)-1, ctx.sends)
 	}
 	gotChunks := append(append([]string{}, ctx.replies...), ctx.sends...)
-	if !slices.Equal(gotChunks, wantChunks) {
-		t.Fatalf("sent chunks = %#v, want %#v", gotChunks, wantChunks)
+	for i, want := range wantChunks {
+		if gotChunks[i] != changelogHTML(want, false) {
+			t.Fatalf("rich message %d differs from the expected chunk", i)
+		}
 	}
 }
 

@@ -194,8 +194,9 @@ func TestProcessorReplyIncludesFirstSender(t *testing.T) {
 	}
 	reply := rec.messages[0]
 	for _, want := range []string{
-		`🚨 火星救援｜<a href="tg://user?id=8">Bob</a>，星际延迟提醒：该内容已由 Alice 于 `,
-		` 率先送达本群（<a href="https://t.me/c/1234567890/10">定位原消息</a>）。`,
+		`<b>🚨 火星救援｜星际延迟提醒</b> · <a href="tg://user?id=8">Bob</a>
+该内容由 <b>Alice</b> 于 <code>`,
+		`</code> 首发 · <a href="https://t.me/c/1234567890/10">定位原消息</a>`,
 	} {
 		if !strings.Contains(reply, want) {
 			t.Errorf("reply = %q, want containing %q", reply, want)
@@ -232,7 +233,8 @@ func TestProcessorLegacyRecordShowsUnknownFirstSender(t *testing.T) {
 	if len(rec.messages) != 1 {
 		t.Fatalf("replies = %#v, want 1", rec.messages)
 	}
-	want := `🚨 火星救援｜<a href="tg://user?id=8">Bob</a>，星际延迟提醒：该内容早已在本群登陆，首发档案已不可考。`
+	want := `<b>🚨 火星救援｜星际延迟提醒</b> · <a href="tg://user?id=8">Bob</a>
+该内容早已在本群登陆，首发档案已不可考。`
 	if rec.messages[0] != want {
 		t.Errorf("reply = %q, want %q", rec.messages[0], want)
 	}
@@ -261,8 +263,9 @@ func TestProcessorBasicGroupReplyHasNoLink(t *testing.T) {
 
 	reply := rec.messages[0]
 	for _, want := range []string{
-		`🚨 火星救援｜<a href="tg://user?id=2">Bob</a>，星际延迟提醒：该内容已由 Alice 于 `,
-		" 率先送达本群。",
+		`<b>🚨 火星救援｜星际延迟提醒</b> · <a href="tg://user?id=2">Bob</a>
+该内容由 <b>Alice</b> 于 <code>`,
+		"</code> 首发。",
 	} {
 		if !strings.Contains(reply, want) {
 			t.Errorf("reply = %q, want containing %q", reply, want)
@@ -289,6 +292,8 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 	publicChat := &telebot.Chat{ID: testChatID, Type: telebot.ChatSuperGroup, Username: "public_group"}
 	basicChat := &telebot.Chat{ID: -123456, Type: telebot.ChatGroup}
 	link := `<a href="https://t.me/public_group/10">定位原消息</a>`
+	const delay = "<b>🚨 火星救援｜星际延迟提醒</b> · "
+	const echo = "<b>🚨 火星救援｜火星回声提醒</b> · "
 	mentionBob := `<a href="tg://user?id=2">Bob</a>`
 
 	tests := []struct {
@@ -310,7 +315,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
 			mention: true,
-			want:    "🚨 火星救援｜" + mentionBob + "，星际延迟提醒：该内容已由 Alice 于 12:30 率先送达本群（" + link + "）。",
+			want:    delay + mentionBob + "\n该内容由 <b>Alice</b> 于 <code>12:30</code> 首发 · " + link,
 		},
 		{
 			name: "text known sender with public link another day",
@@ -322,7 +327,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				kind:   "text",
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该内容已由 Alice 于 11-03 12:30 率先送达本群（" + link + "）。",
+			want: delay + "Bob\n该内容由 <b>Alice</b> 于 <code>11-03 12:30</code> 首发 · " + link,
 		},
 		{
 			name: "text known sender without time",
@@ -334,7 +339,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				kind:   "text",
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该内容已由 Alice 率先送达本群（" + link + "）。",
+			want: delay + "Bob\n该内容由 <b>Alice</b> 首发 · " + link,
 		},
 		{
 			name: "text known sender without link",
@@ -346,7 +351,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				kind:   "text",
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该内容已由 Alice 于 12:30 率先送达本群。",
+			want: delay + "Bob\n该内容由 <b>Alice</b> 于 <code>12:30</code> 首发。",
 		},
 		{
 			name: "unknown first sender ignores time and link",
@@ -356,7 +361,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				kind:   "text",
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该内容早已在本群登陆，首发档案已不可考。",
+			want: delay + "Bob\n该内容早已在本群登陆，首发档案已不可考。",
 		},
 		{
 			name: "unknown first sender uses media noun",
@@ -367,7 +372,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				mediaSubject: "该图片",
 				sender:       &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该图片早已在本群登陆，首发档案已不可考。",
+			want: delay + "Bob\n该图片早已在本群登陆，首发档案已不可考。",
 		},
 		{
 			name: "self repeat text with link",
@@ -380,7 +385,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
 			mention: true,
-			want:    "🚨 火星救援｜" + mentionBob + "，火星回声提醒：您已于 12:30 亲自发送过该内容（" + link + "）。",
+			want:    echo + mentionBob + "\n您已于 <code>12:30</code> 发送过该内容 · " + link,
 		},
 		{
 			name: "self repeat text without time",
@@ -392,7 +397,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				kind:   "text",
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，火星回声提醒：您此前已亲自发送过该内容（" + link + "）。",
+			want: echo + "Bob\n您已发送过该内容 · " + link,
 		},
 		{
 			name: "self repeat text without link",
@@ -404,7 +409,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				kind:   "text",
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，火星回声提醒：您已于 12:30 亲自发送过该内容。",
+			want: echo + "Bob\n您已于 <code>12:30</code> 发送过该内容。",
 		},
 		{
 			name: "self repeat uses media noun",
@@ -417,7 +422,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				mediaSubject: "该视频",
 				sender:       &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，火星回声提醒：您已于 12:30 亲自发送过该视频（" + link + "）。",
+			want: echo + "Bob\n您已于 <code>12:30</code> 发送过该视频 · " + link,
 		},
 		{
 			name: "channel forward",
@@ -429,7 +434,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				kind:   "channel",
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该频道转发已由 Alice 于 12:30 率先送达本群（" + link + "）。",
+			want: delay + "Bob\n该频道转发由 <b>Alice</b> 于 <code>12:30</code> 首发 · " + link,
 		},
 		{
 			name: "pure link",
@@ -441,7 +446,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				kind:   "link",
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该链接已由 Alice 于 12:30 率先送达本群（" + link + "）。",
+			want: delay + "Bob\n该链接由 <b>Alice</b> 于 <code>12:30</code> 首发 · " + link,
 		},
 		{
 			name: "photo noun",
@@ -454,7 +459,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				mediaSubject: "该图片",
 				sender:       &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该图片已由 Alice 于 12:30 率先送达本群（" + link + "）。",
+			want: delay + "Bob\n该图片由 <b>Alice</b> 于 <code>12:30</code> 首发 · " + link,
 		},
 		{
 			name: "video noun",
@@ -467,7 +472,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				mediaSubject: "该视频",
 				sender:       &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该视频已由 Alice 于 12:30 率先送达本群（" + link + "）。",
+			want: delay + "Bob\n该视频由 <b>Alice</b> 于 <code>12:30</code> 首发 · " + link,
 		},
 		{
 			name: "document noun",
@@ -480,7 +485,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				mediaSubject: "该文件",
 				sender:       &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该文件已由 Alice 于 12:30 率先送达本群（" + link + "）。",
+			want: delay + "Bob\n该文件由 <b>Alice</b> 于 <code>12:30</code> 首发 · " + link,
 		},
 		{
 			name: "mention disabled uses display name",
@@ -492,7 +497,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				kind:   "text",
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该内容已由 Alice 于 12:30 率先送达本群（" + link + "）。",
+			want: delay + "Bob\n该内容由 <b>Alice</b> 于 <code>12:30</code> 首发 · " + link,
 		},
 		{
 			name: "unresolved first sender falls back to id",
@@ -504,7 +509,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				kind:   "text",
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该内容已由 用户 9 于 12:30 率先送达本群（" + link + "）。",
+			want: delay + "Bob\n该内容由 <b>用户 9</b> 于 <code>12:30</code> 首发 · " + link,
 		},
 		{
 			name: "escapes first sender name",
@@ -516,7 +521,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				kind:   "text",
 				sender: &telebot.User{ID: 2, FirstName: "Bob"},
 			},
-			want: "🚨 火星救援｜Bob，星际延迟提醒：该内容已由 &lt;Eve&amp;Co&gt; 于 12:30 率先送达本群（" + link + "）。",
+			want: delay + "Bob\n该内容由 <b>&lt;Eve&amp;Co&gt;</b> 于 <code>12:30</code> 首发 · " + link,
 		},
 		{
 			name: "escapes alerted person name",
@@ -528,7 +533,7 @@ func TestFormatDuplicateCopyBranches(t *testing.T) {
 				kind:   "text",
 				sender: &telebot.User{ID: 2, FirstName: "<Bob&Co>"},
 			},
-			want: "🚨 火星救援｜&lt;Bob&amp;Co&gt;，星际延迟提醒：该内容已由 Alice 于 12:30 率先送达本群（" + link + "）。",
+			want: delay + "&lt;Bob&amp;Co&gt;\n该内容由 <b>Alice</b> 于 <code>12:30</code> 首发 · " + link,
 		},
 	}
 
@@ -596,8 +601,9 @@ func TestProcessorSelfRepeatRepliesWithMention(t *testing.T) {
 	}
 	reply := rec.messages[0]
 	for _, want := range []string{
-		`🚨 火星救援｜<a href="tg://user?id=7">&lt;A&amp;B&gt;</a>，火星回声提醒：您已于 `,
-		` 亲自发送过该内容（<a href="https://t.me/c/1234567890/10">定位原消息</a>）。`,
+		`<b>🚨 火星救援｜火星回声提醒</b> · <a href="tg://user?id=7">&lt;A&amp;B&gt;</a>
+您已于 <code>`,
+		`</code> 发送过该内容 · <a href="https://t.me/c/1234567890/10">定位原消息</a>`,
 	} {
 		if !strings.Contains(reply, want) {
 			t.Errorf("reply = %q, want containing %q", reply, want)
@@ -794,8 +800,9 @@ func TestProcessorChannelForwardDuplicate(t *testing.T) {
 		t.Fatalf("replies = %#v, want 1", rec.messages)
 	}
 	for _, want := range []string{
-		`🚨 火星救援｜<a href="tg://user?id=8">B</a>，星际延迟提醒：该频道转发已由 A 于 `,
-		` 率先送达本群（<a href="https://t.me/c/1234567890/10">定位原消息</a>）。`,
+		`<b>🚨 火星救援｜星际延迟提醒</b> · <a href="tg://user?id=8">B</a>
+该频道转发由 <b>A</b> 于 <code>`,
+		`</code> 首发 · <a href="https://t.me/c/1234567890/10">定位原消息</a>`,
 	} {
 		if !strings.Contains(rec.messages[0], want) {
 			t.Errorf("reply = %q, want containing %q", rec.messages[0], want)
@@ -868,7 +875,7 @@ func TestProcessorPairingAlertsEverySecondOccurrence(t *testing.T) {
 	}
 
 	for i, alert := range rec.messages {
-		if !strings.Contains(alert, "🚨 火星救援｜") || !strings.Contains(alert, "率先送达本群") {
+		if !strings.Contains(alert, "<b>🚨 火星救援｜星际延迟提醒</b>") || !strings.Contains(alert, "</code> 首发") {
 			t.Errorf("alert %d = %q, want formal mars-themed duplicate copy", i, alert)
 		}
 		assertAlertCopyOmissions(t, alert)
@@ -916,7 +923,7 @@ func TestAlertCountExceedsTwo(t *testing.T) {
 	}
 	for i, alert := range alertTexts {
 		assertAlertCopyOmissions(t, alert)
-		if !strings.Contains(alert, "🚨 火星救援｜") || !strings.Contains(alert, "率先送达本群") {
+		if !strings.Contains(alert, "<b>🚨 火星救援｜星际延迟提醒</b>") || !strings.Contains(alert, "</code> 首发") {
 			t.Errorf("alert %d = %q, want formal mars-themed duplicate copy", i, alert)
 		}
 	}
@@ -1127,7 +1134,7 @@ func TestProcessorCooldownRevertAlertsOnNextOccurrence(t *testing.T) {
 	if len(rec.messages) != 2 {
 		t.Fatalf("replies after next occurrence = %#v, want 2", rec.messages)
 	}
-	if !strings.Contains(rec.messages[1], "🚨 火星救援｜") || !strings.Contains(rec.messages[1], "率先送达本群") {
+	if !strings.Contains(rec.messages[1], "<b>🚨 火星救援｜星际延迟提醒</b>") || !strings.Contains(rec.messages[1], "</code> 首发") {
 		t.Errorf("next alert = %q, want formal mars-themed duplicate copy", rec.messages[1])
 	}
 	assertAlertCopyOmissions(t, rec.messages[1])
@@ -1851,7 +1858,7 @@ func TestFormatUserStats(t *testing.T) {
 	last := time.Date(2026, 11, 4, 12, 30, 0, 0, time.UTC)
 
 	out := FormatUserStats(3, 5, 9, last, loc)
-	for _, want := range []string{"• 本周：3 次", "• 本月：5 次", "• 累计：9 次", "• 最近一次：2026-11-04 20:30"} {
+	for _, want := range []string{"本周重复发送 <mark>3 次</mark>", "本月 <b>5 次</b>", "累计 <b>9 次</b>", "<footer>最近一次 · 2026-11-04 20:30<br>"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("FormatUserStats() = %q, want containing %q", out, want)
 		}
@@ -1940,5 +1947,27 @@ func TestProcessorAlbumSuppressesDuplicateAlertsInSameGroup(t *testing.T) {
 	}
 	if len(rec.messages) != 2 {
 		t.Errorf("replies after TTL = %d, want 2", len(rec.messages))
+	}
+}
+
+func TestRankLayout(t *testing.T) {
+	chat := &telebot.Chat{ID: testChatID}
+	resolver := names.New(nil)
+	resolver.Observe(&telebot.User{ID: 1, FirstName: "🍵\n<A&B>"})
+	stats := []models.UserStats{
+		{UserID: 1, RescueCount: 10},
+		{UserID: 2, RescueCount: 8},
+		{UserID: 3, RescueCount: 5},
+		{UserID: 4, RescueCount: 2},
+	}
+	got := FormatRankList(stats, chat, "火星\n<群>", "本月", resolver)
+	want := `<h3>🏆 火星驻留榜（本月）</h3><p>火星 &lt;群&gt;</p><table compact>` +
+		`<tr><td>🥇 🍵 &lt;A&amp;B&gt;</td><td align="right"><mark>10 次</mark></td></tr>` +
+		`<tr><td>🥈 用户 2</td><td align="right">8 次</td></tr>` +
+		`<tr><td>🥉 用户 3</td><td align="right">5 次</td></tr>` +
+		`<tr><td>4. 用户 4</td><td align="right">2 次</td></tr>` +
+		`</table><footer>按本群重复发送次数排名，不含首次。</footer>`
+	if got != want {
+		t.Fatalf("rank layout:\n%s\nwant:\n%s", got, want)
 	}
 }
