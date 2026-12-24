@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"gopkg.in/telebot.v4"
+	"mars-rescue-bot/internal/models"
+	"mars-rescue-bot/internal/repo"
 	"mars-rescue-bot/internal/textnorm"
 )
 
@@ -190,4 +192,11 @@ func isGIFMIME(value string) bool {
 
 func hasGIFExtension(name string) bool {
 	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(name)), ".gif")
+}
+
+// InspectContent shares read-only rules with lookups of unrecorded messages.
+func InspectContent(r *repo.Repo, chatID int64, msg *telebot.Message, secret string, members GroupMembership) (MessageContent, error) {
+	return PrepareMessageContent(msg, secret, members, func(key string) ([]models.ForwardLog, error) {
+		return r.ListOccurrenceStamps(chatID, key)
+	})
 }

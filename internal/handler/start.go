@@ -3,7 +3,7 @@ package handler
 const startMessage = `<h2>🚀 火星救援指挥部</h2>
 <p>我会留意群里的重复内容，提醒你最早是谁发的。</p>
 <h3>这条消息发过吗？</h3>
-<p>在群里回复那条消息，发送 /hyw。<br>可以查看记录、出现次数（含首次）和提醒状态。<i>查询不会增加次数。</i></p>
+<p>在群里回复那条消息，发送 /hyw。<br>可以查出现次数（含首次）、提醒状态和未提醒的原因。<i>查询不会增加次数。</i></p>
 <h3>常用命令</h3>
 <p>/mars_me · 我的火星档案<br>/mars_rank · 本周火星驻留榜<br>/mars_privacy · 数据与隐私<br>/changelog · 最新一条更新</p>
 <details><summary>切换榜单周期，查看更多更新</summary>

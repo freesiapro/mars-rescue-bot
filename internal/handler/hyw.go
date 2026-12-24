@@ -18,8 +18,7 @@ const (
 	hywNotThisMsg  = "📒 有相同内容的记录，未找到这一条。\n这条消息可能没有被记录，或记录已过期，无法确认当时是否检测或提醒。"
 )
 
-// handleHYW 是只读查询：根据被回复消息重新计算内容键，再查当前群的记录。
-// 不调用 Processor，也不写 forward_records / forward_logs / user_stats。
+// Consult recorded outcomes before applying current content rules.
 func (h *CommandHandler) handleHYW(c telebot.Context) error {
 	msg := c.Message()
 	if msg == nil {
@@ -40,31 +39,16 @@ func (h *CommandHandler) handleHYW(c telebot.Context) error {
 	if target == nil {
 		return c.Reply(hywUsage)
 	}
-	if target.Sender != nil && target.Sender.IsBot {
-		return sendHYWNotice(c, target, hywSkipReason(bot.DecisionBotIgnored))
-	}
-
-	content, err := bot.PrepareMessageContent(target, h.dedupSecret, h.names, func(key string) ([]models.ForwardLog, error) {
-		return h.repo.ListOccurrenceStamps(msg.Chat.ID, key)
-	})
+	history, err := bot.LookupHistory(h.repo, msg.Chat.ID, target, h.dedupSecret, h.names)
 	if err != nil {
 		return c.Reply(hywLookupError)
 	}
-	if content.Key == "" {
-		return sendHYWNotice(c, target, hywSkipReason(content.SkipDecision))
+	if history.SkipDecision != "" {
+		return sendHYWNotice(c, target, hywSkipReason(history.SkipDecision))
 	}
-
-	record, found, err := h.repo.FindRecordByKey(msg.Chat.ID, content.Key)
-	if err != nil {
-		return c.Reply(hywLookupError)
-	}
-	if !found {
+	record, logs := history.Record, history.Logs
+	if record == nil {
 		return sendHYWNotice(c, target, hywNotRecorded)
-	}
-
-	logs, err := h.repo.ListRecordLogs(record.ID)
-	if err != nil {
-		return c.Reply(hywLookupError)
 	}
 	if !hywTargetRecorded(record, logs, target.ID) {
 		return sendHYWNotice(c, target, hywNotThisMsg)
@@ -94,6 +78,8 @@ func sendHYWReply(c telebot.Context, target *telebot.Message, msg formattedText)
 func hywSkipReason(decision string) string {
 	const heading = "📒 不记录，也不提醒\n"
 	switch decision {
+	case bot.DecisionNoSender:
+		return heading + "缺少发送者信息，无法参与检测。"
 	case bot.DecisionBotIgnored:
 		return heading + "机器人发送的消息不参与检测。"
 	case bot.DecisionCommand:
@@ -177,17 +163,22 @@ func deriveHYWDecision(record *models.ForwardRecord, logs []models.ForwardLog, t
 	if index < 0 {
 		return "此条消息的单次流水记录已不存在，无法确认当时是否发送提醒。"
 	}
-	if logs[index].AlertedAt != nil {
+	switch bot.RecordedDecision(logs, index) {
+	case bot.DecisionAlerted:
 		return "此次已发送提醒。"
+	case bot.DecisionAdjacentRepeatExempt:
+		return "与前一次出现间隔过近（属于连续重复），仅作计数，未发送提醒。"
+	case bot.DecisionPairedSilent:
+		return "此次开启新一轮配对，未发送提醒。"
+	case bot.DecisionAlbumAlertSuppressed:
+		return "同一相册已提醒过，此条未重复提醒。"
+	case bot.DecisionCooldownSuppressed:
+		return "当时处于群提醒冷却期，未发送提醒。"
+	case bot.DecisionSendFailedRolledBack:
+		return "当时提醒发送失败，未计入榜单。"
 	}
 	if index == 0 {
 		return "更早的流水记录已清理，无法确认此次是否发送提醒。"
 	}
-	prev := logs[index-1]
-	curr := logs[index]
-	if bot.IsAdjacentRepeat(prev.TargetMsgID, targetMsgID, prev.MessageUnix, curr.MessageUnix, prev.CreatedAt, curr.CreatedAt) {
-		return "与前一次出现间隔过近（属于连续重复），仅作计数，未发送提醒。"
-	}
-
 	return "无法确认此次是否发送提醒，未计入榜单。"
 }

@@ -41,3 +41,19 @@ func (r *Repo) ListRecordLogs(recordID uint64) ([]models.ForwardLog, error) {
 	}
 	return logs, nil
 }
+
+// FindMessageRecord uses the original identity even if the text was edited.
+func (r *Repo) FindMessageRecord(chatID int64, messageID int) (*models.ForwardRecord, error) {
+	var record models.ForwardRecord
+	result := r.db.Table("forward_records AS r").Select("r.*").
+		Joins("JOIN forward_logs AS l ON l.record_id = r.id").
+		Where("r.chat_id = ? AND l.target_msg_id = ?", chatID, messageID).
+		Order("l.id ASC").Limit(1).Scan(&record)
+	if result.Error != nil {
+		return nil, fmt.Errorf("find message record: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return nil, nil
+	}
+	return &record, nil
+}

@@ -62,7 +62,7 @@ func PrepareMessageContent(msg *telebot.Message, secret string, members GroupMem
 		return content, nil
 	}
 	if replyRepeatsTarget(msg, content.Key, secret) {
-		return MessageContent{SkipDecision: DecisionCitationSkipped, CitationReason: citationReasonReplySameKey}, nil
+		return MessageContent{Kind: content.Kind, SkipDecision: DecisionCitationSkipped, CitationReason: citationReasonReplySameKey}, nil
 	}
 	if !forwardCitationCandidate(msg) {
 		// 有转发来源但没有可用于对照的字段（例如隐藏来源缺少时间、
@@ -82,7 +82,7 @@ func PrepareMessageContent(msg *telebot.Message, secret string, members GroupMem
 	}
 	skip, reason := forwardCitationSkip(msg, logs, members)
 	if skip {
-		return MessageContent{SkipDecision: DecisionCitationSkipped, CitationReason: reason}, nil
+		return MessageContent{Kind: content.Kind, SkipDecision: DecisionCitationSkipped, CitationReason: reason}, nil
 	}
 	content.CitationReason = reason
 	return content, nil

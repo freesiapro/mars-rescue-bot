@@ -8,20 +8,6 @@ import (
 	"mars-rescue-bot/internal/models"
 )
 
-// MarkAlertSent preserves the first confirmation time across retries.
-func (r *Repo) MarkAlertSent(recordID uint64, messageID int, sentAt time.Time) error {
-	result := r.db.Model(&models.ForwardLog{}).
-		Where("record_id = ? AND target_msg_id = ?", recordID, messageID).
-		UpdateColumn("alerted_at", gorm.Expr("COALESCE(alerted_at, ?)", sentAt.UTC()))
-	if result.Error != nil {
-		return fmt.Errorf("mark alert sent: %w", result.Error)
-	}
-	if result.RowsAffected != 1 {
-		return fmt.Errorf("mark alert sent: %w", gorm.ErrRecordNotFound)
-	}
-	return nil
-}
-
 func (r *Repo) sentAlerts(chatID int64, since time.Time) *gorm.DB {
 	query := r.db.Table("forward_logs AS l").
 		Joins("JOIN forward_records AS r ON r.id = l.record_id").

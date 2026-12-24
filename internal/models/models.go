@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"mars-rescue-bot/internal/policy"
+)
 
 // ForwardRecord 记录群聊中被重复发送的内容。
 type ForwardRecord struct {
@@ -13,7 +17,7 @@ type ForwardRecord struct {
 	FirstSenderID int64 `gorm:"default:0"`
 	// PendingPair 表示当前是否存在一个尚未配对的出现：
 	//   1/true  = 有一次出现正在等待下一次相同内容来组成一对；
-	//   0/false = 上一次出现已经配对并发出提醒，下一次出现将开启新的一对。
+	//   false = the previous pair was consumed, including album suppression.
 	// 使用指针是为了兼容升级前已有的行：AutoMigrate 新增列时旧行为 NULL，
 	// 读取时按 ForwardCount 的奇偶推导（旧数据每次出现都会自增计数，
 	// 因此计数为奇数说明还有一个未配对的出现）。新写入的行总是显式赋值。
@@ -35,12 +39,13 @@ type ForwardLog struct {
 	ID          uint64 `gorm:"primaryKey"`
 	RecordID    uint64 `gorm:"notNull;index:idx_record_sender,priority:1;uniqueIndex:idx_record_target_msg,priority:1"`
 	SenderID    int64  `gorm:"notNull;index:idx_record_sender,priority:2"`
-	TargetMsgID int    `gorm:"notNull;uniqueIndex:idx_record_target_msg,priority:2"`
+	TargetMsgID int    `gorm:"notNull;index;uniqueIndex:idx_record_target_msg,priority:2"`
 	// MessageUnix 是这条消息出现在群里时的 Telegram date（Unix 秒）。
 	// 只存数字时间，不存原文。为空表示升级前的旧流水，无法按“原作者 + 时间”辨认转发。
-	MessageUnix *int64     `gorm:"column:message_unix"`
-	CreatedAt   time.Time  `gorm:"autoCreateTime;index"`
-	AlertedAt   *time.Time `gorm:"index:idx_sent_alerts,where:alerted_at IS NOT NULL"`
+	MessageUnix  *int64    `gorm:"column:message_unix"`
+	CreatedAt    time.Time `gorm:"autoCreateTime;index"`
+	SilentReason *policy.Decision
+	AlertedAt    *time.Time `gorm:"index:idx_sent_alerts,where:alerted_at IS NOT NULL"`
 }
 
 func (ForwardLog) TableName() string {

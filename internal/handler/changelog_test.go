@@ -326,13 +326,13 @@ func TestHandleChangelog(t *testing.T) {
 		{
 			name:       "default",
 			args:       nil,
-			wantText:   []string{"📣 更新日志（最近 1 条）", changelogEntries[0].Title, "<b>一条提醒记一次</b>", "<b>从本次升级开始统计</b>"},
+			wantText:   []string{"📣 更新日志（最近 1 条）", changelogEntries[0].Title, "<b>查看原因</b>", "<b>榜单不重置</b>"},
 			absentText: []string{changelogEntries[1].Title, "单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{
 			name:       "three",
 			args:       []string{"3"},
-			wantText:   []string{"📣 更新日志（最近 3 条）", changelogEntries[1].Title, "<b>双行提醒</b>", changelogEntries[2].Title},
+			wantText:   []string{"📣 更新日志（最近 3 条）", changelogEntries[1].Title, "<b>一条提醒记一次</b>", "<b>从本次升级开始统计</b>", changelogEntries[2].Title, "<b>双行提醒</b>"},
 			absentText: []string{changelogEntries[3].Title, "单次最多展示 10 条更新日志，以下为最近记录："},
 		},
 		{

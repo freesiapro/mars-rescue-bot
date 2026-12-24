@@ -49,7 +49,7 @@ func TestAnalyzeMessageContentRichPureLink(t *testing.T) {
 	if content.Kind != "link" || content.KeyType != "链接" {
 		t.Errorf("content = %+v, want link/链接", content)
 	}
-	if got := messageType(msg); got != "link" {
+	if got := payloadType(msg, content.Kind); got != "link" {
 		t.Errorf("msg_type = %q, want link", got)
 	}
 }
@@ -230,7 +230,7 @@ func TestAnalyzeMessageContentRichTextLink(t *testing.T) {
 	if content.Key != pure.Key {
 		t.Errorf("rich text_link key = %q, want %q", content.Key, pure.Key)
 	}
-	if got := messageType(richTextLink); got != "link" {
+	if got := payloadType(richTextLink, content.Kind); got != "link" {
 		t.Errorf("msg_type = %q, want link", got)
 	}
 }

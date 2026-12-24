@@ -265,7 +265,7 @@ func TestInitMigratesLegacyMessageUnix(t *testing.T) {
 	if err := DB.Order("id").Find(&logs).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(logs) != 2 || logs[0].AlertedAt != nil || logs[1].AlertedAt == nil || !logs[1].AlertedAt.Equal(sentAt) {
+	if len(logs) != 2 || logs[0].SilentReason != nil || logs[1].SilentReason != nil || logs[0].AlertedAt != nil || logs[1].AlertedAt == nil || !logs[1].AlertedAt.Equal(sentAt) {
 		t.Fatalf("unexpected alert history after migration: %+v", logs)
 	}
 	var count int64

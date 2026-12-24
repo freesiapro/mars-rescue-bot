@@ -15,6 +15,7 @@ import (
 	"mars-rescue-bot/internal/bot"
 	"mars-rescue-bot/internal/models"
 	"mars-rescue-bot/internal/names"
+	"mars-rescue-bot/internal/policy"
 	"mars-rescue-bot/internal/repo"
 	"mars-rescue-bot/internal/testutil"
 )
@@ -132,7 +133,7 @@ func seedHYWMessage(t *testing.T, r *repo.Repo, msg *telebot.Message, adjacentGa
 	if err != nil {
 		t.Fatalf("DecideAndLog(msg %d) error = %v", msg.ID, err)
 	}
-	if decision.Alert {
+	if decision.Decision == policy.ReadyToSend {
 		if err := r.MarkAlertSent(record.ID, msg.ID, time.Now()); err != nil {
 			t.Fatal(err)
 		}

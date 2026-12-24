@@ -31,7 +31,7 @@ func formatPrivacy(retentionDays int) string {
 <li>文本和纯链接只保存归一化后的 <code>HMAC-SHA256</code> 摘要。</li>
 <li>图片、视频和文件只保存 Telegram 的 <code>file_unique_id</code>。</li>
 <li>保存群聊 ID、用户 ID、消息 ID 和发送时间（Unix 秒），用于识别本群转发。频道转发还会记录原频道 ID 和原消息 ID。</li>
-<li>保存成员的重复发送记录、提醒发送成功的时间、群聊配置、忽略名单和相关时间戳。</li>
+<li>保存成员的重复发送记录、提醒发送成功的时间或未提醒的原因、群聊配置、忽略名单和相关时间戳。</li>
 <li>GIF 动图、贴纸、音频和命令等豁免内容不入库。</li>
 </ul></details>
 <details><summary>为什么能看到我的名字？</summary>
