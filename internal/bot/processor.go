@@ -86,7 +86,7 @@ func (p *Processor) Handle(c telebot.Context) error {
 	traceID := logger.TraceIDFromContext(c)
 	return p.ProcessMessage(msg, traceID, func(text string) error {
 		return sendReplyWithRetry(func() error {
-			return c.Reply(text, telebot.ModeHTML)
+			return c.Reply(text, telebot.ModeHTML, telebot.NoPreview)
 		}, p.maxAttempts, p.sleep)
 	})
 }
@@ -314,59 +314,35 @@ func (p *Processor) emitReply(msg *telebot.Message, event *duplicateEvent, setti
 
 func (p *Processor) formatDuplicate(chat *telebot.Chat, event *duplicateEvent, mention bool) string {
 	who := formatDisplayName(event.sender)
-	if mention {
-		who = formatMention(event.sender)
+	if mention && event.sender != nil {
+		who = fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, event.sender.ID, who)
 	}
 
-	subject := event.subject()
-	prefix := fmt.Sprintf("🚨 火星救援｜%s，", who)
-
-	firstSenderID := event.record.FirstSenderID
-	if firstSenderID <= 0 {
-		return prefix + "星际延迟提醒：" + subject + "早已在本群登陆，首发档案已不可考。"
+	firstID := event.record.FirstSenderID
+	subject := html.EscapeString(event.subject())
+	title := "星际延迟提醒"
+	if firstID <= 0 {
+		return fmt.Sprintf("<b>🚨 火星救援｜%s</b> · %s\n%s早已在本群登陆，首发档案已不可考。", title, who, subject)
 	}
 
-	firstSeen := p.formatFirstSeen(event.record.CreatedAt)
-	linkHTML := ""
-	if link, ok := messageLink(chat, event.record.FirstTargetMsgID); ok {
-		linkHTML = fmt.Sprintf("<a href=\"%s\">定位原消息</a>", html.EscapeString(link))
+	when := ""
+	if firstSeen := p.formatFirstSeen(event.record.CreatedAt); firstSeen != "" {
+		when = "于 <code>" + firstSeen + "</code> "
 	}
-
-	var sb strings.Builder
-	sb.WriteString(prefix)
-	if event.sender != nil && event.sender.ID == firstSenderID {
-		sb.WriteString("火星回声提醒：")
-		if firstSeen != "" {
-			sb.WriteString("您已于 ")
-			sb.WriteString(firstSeen)
-			sb.WriteString(" 亲自发送过")
-			sb.WriteString(subject)
-		} else {
-			sb.WriteString("您此前已亲自发送过")
-			sb.WriteString(subject)
-		}
+	var body string
+	if event.sender != nil && event.sender.ID == firstID {
+		title = "火星回声提醒"
+		body = "您已" + when + "发送过" + subject
 	} else {
-		firstSender := p.names.Name(chat, firstSenderID)
-		if firstSender == "" {
-			firstSender = fmt.Sprintf("用户 %d", firstSenderID)
-		}
-		sb.WriteString("星际延迟提醒：")
-		sb.WriteString(subject)
-		sb.WriteString("已由 ")
-		sb.WriteString(html.EscapeString(firstSender))
-		if firstSeen != "" {
-			sb.WriteString(" 于 ")
-			sb.WriteString(firstSeen)
-		}
-		sb.WriteString(" 率先送达本群")
+		first := memberNameHTML(p.names, chat, firstID)
+		body = fmt.Sprintf("%s由 <b>%s</b> %s首发", subject, first, when)
 	}
-	if linkHTML != "" {
-		sb.WriteString("（")
-		sb.WriteString(linkHTML)
-		sb.WriteString("）")
+	if link, ok := messageLink(chat, event.record.FirstTargetMsgID); ok {
+		body += fmt.Sprintf(` · <a href="%s">定位原消息</a>`, html.EscapeString(link))
+	} else {
+		body += "。"
 	}
-	sb.WriteString("。")
-	return sb.String()
+	return fmt.Sprintf("<b>🚨 火星救援｜%s</b> · %s\n%s", title, who, body)
 }
 
 // formatFirstSeen 返回提醒里的短时间：当天只显示时:分，其他日期显示月-日 时:分。
@@ -472,56 +448,55 @@ func messageLink(chat *telebot.Chat, messageID int) (string, bool) {
 	return fmt.Sprintf("https://t.me/c/%d/%d", internalID, messageID), true
 }
 
-func formatDisplayName(user *telebot.User) string {
-	name := ""
-	if user != nil {
-		switch {
-		case user.FirstName != "":
-			name = user.FirstName
-		case user.Username != "":
-			name = user.Username
-		}
-	}
-	if name == "" {
-		name = "该成员"
-	}
-	return html.EscapeString(name)
+func singleLineHTML(text string) string {
+	return html.EscapeString(strings.Join(strings.Fields(text), " "))
 }
 
-func formatMention(user *telebot.User) string {
-	if user == nil {
-		return "该成员"
+func formatDisplayName(user *telebot.User) string {
+	if user != nil {
+		if name := singleLineHTML(user.FirstName); name != "" {
+			return name
+		}
+		if name := singleLineHTML(user.Username); name != "" {
+			return name
+		}
 	}
-	return fmt.Sprintf("<a href=\"tg://user?id=%d\">%s</a>", user.ID, formatDisplayName(user))
+	return "该成员"
+}
+
+func memberNameHTML(resolver *names.Resolver, chat *telebot.Chat, id int64) string {
+	if name := singleLineHTML(resolver.Name(chat, id)); name != "" {
+		return name
+	}
+	return fmt.Sprintf("用户 %d", id)
 }
 
 func FormatRankList(stats []models.UserStats, chat *telebot.Chat, chatTitle, periodLabel string, resolver *names.Resolver) string {
-	if periodLabel == "" {
-		periodLabel = "本周"
+	period := singleLineHTML(periodLabel)
+	if period == "" {
+		period = "本周"
 	}
 	if len(stats) == 0 {
-		return fmt.Sprintf("📡 %s暂无火星记录，全员与地球信号同步良好。", periodLabel)
+		return fmt.Sprintf("📡 %s暂无火星记录，全员与地球信号同步良好。", period)
 	}
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("🏆 <b>%s · 火星驻留榜（%s）</b>\n<i>按群内重复发送次数统计</i>\n\n", html.EscapeString(chatTitle), periodLabel))
-	for i, s := range stats {
-		name := resolver.Name(chat, s.UserID)
-		if name == "" {
-			name = fmt.Sprintf("用户 %d", s.UserID)
+	fmt.Fprintf(&sb, "<h3>🏆 火星驻留榜（%s）</h3>", period)
+	fmt.Fprintf(&sb, "<p>%s</p><table compact>", singleLineHTML(chatTitle))
+	medals := [...]string{"🥇", "🥈", "🥉"}
+	for i, stat := range stats {
+		rank := fmt.Sprintf("%d.", i+1)
+		if i < len(medals) {
+			rank = medals[i]
 		}
-		name = html.EscapeString(name)
-		medal := ""
-		switch i {
-		case 0:
-			medal = "🥇 "
-		case 1:
-			medal = "🥈 "
-		case 2:
-			medal = "🥉 "
+		name := memberNameHTML(resolver, chat, stat.UserID)
+		count := fmt.Sprintf("%d 次", stat.RescueCount)
+		if stat.RescueCount == stats[0].RescueCount {
+			count = "<mark>" + count + "</mark>"
 		}
-		sb.WriteString(fmt.Sprintf("%s%d. %s — %d 次\n", medal, i+1, name, s.RescueCount))
+		fmt.Fprintf(&sb, `<tr><td>%s %s</td><td align="right">%s</td></tr>`, rank, name, count)
 	}
+	sb.WriteString("</table><footer>按本群重复发送次数排名，不含首次。</footer>")
 	return sb.String()
 }
 
@@ -537,6 +512,7 @@ func FormatUserStats(weekCount, monthCount, totalCount int64, last time.Time, lo
 	if !last.IsZero() {
 		lastText = last.In(loc).Format("2006-01-02 15:04")
 	}
-	return fmt.Sprintf("🛰 <b>个人火星档案</b>\n<i>统计您在本群的重复发送次数</i>\n\n• 本周：%d 次\n• 本月：%d 次\n• 累计：%d 次\n• 最近一次：%s",
-		weekCount, monthCount, totalCount, html.EscapeString(lastText))
+	return fmt.Sprintf(`<h3>🛰 个人火星档案</h3>
+<p>本周重复发送 <mark>%d 次</mark><br>本月 <b>%d 次</b> · 累计 <b>%d 次</b></p>
+<footer>最近一次 · %s<br>仅统计本群重复发送，不含首次。</footer>`, weekCount, monthCount, totalCount, lastText)
 }

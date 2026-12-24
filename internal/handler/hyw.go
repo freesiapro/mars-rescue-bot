@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	hywUsage       = "请回复需要查询的消息并发送 /hyw，以只读方式查看该内容的记录状态、累计出现次数（含首次）及本次提醒情况。"
+	hywUsage       = "请在群里回复要查询的消息，发送 /hyw。\n可以查看记录、出现次数（含首次）和提醒状态，查询不会增加次数。"
 	hywPrivateHint = "此命令仅支持在群聊中使用。请在群聊中回复目标消息后发送 /hyw。"
 	hywLookupError = "查询失败，请稍后重试。"
-	hywNotRecorded = "📒 本群暂无该内容的记录。可能发送时未启用检测、发送者位于忽略名单中，或历史记录已超过保留期。"
-	hywNotThisMsg  = "📒 本群存在相同内容的记录，但未包含此条消息。可能该消息发送时未被记录，或其单条流水已超过保留期，因此无法判断此条消息是否曾被检测或触发提醒。"
+	hywNotRecorded = "📒 本群暂无该内容的记录。\n可能发送时未启用检测、发送者位于忽略名单中，或历史记录已超过保留期。"
+	hywNotThisMsg  = "📒 有相同内容的记录，未找到这一条。\n这条消息可能没有被记录，或记录已过期，无法确认当时是否检测或提醒。"
 )
 
 // handleHYW 是只读查询：根据被回复消息重新计算内容键，再查当前群的记录。
@@ -41,7 +41,7 @@ func (h *CommandHandler) handleHYW(c telebot.Context) error {
 		return c.Reply(hywUsage)
 	}
 	if target.Sender != nil && target.Sender.IsBot {
-		return sendHYWReply(c, target, "📒 机器人发送的消息不参与检测，不会记录或触发提醒。")
+		return sendHYWNotice(c, target, hywSkipReason(bot.DecisionBotIgnored))
 	}
 
 	content, err := bot.PrepareMessageContent(target, h.dedupSecret, h.names, func(key string) ([]models.ForwardLog, error) {
@@ -51,7 +51,7 @@ func (h *CommandHandler) handleHYW(c telebot.Context) error {
 		return c.Reply(hywLookupError)
 	}
 	if content.Key == "" {
-		return sendHYWReply(c, target, hywSkipReason(content.SkipDecision))
+		return sendHYWNotice(c, target, hywSkipReason(content.SkipDecision))
 	}
 
 	record, found, err := h.repo.FindRecordByKey(msg.Chat.ID, content.Key)
@@ -59,7 +59,7 @@ func (h *CommandHandler) handleHYW(c telebot.Context) error {
 		return c.Reply(hywLookupError)
 	}
 	if !found {
-		return sendHYWReply(c, target, hywNotRecorded)
+		return sendHYWNotice(c, target, hywNotRecorded)
 	}
 
 	logs, err := h.repo.ListRecordLogs(record.ID)
@@ -67,39 +67,51 @@ func (h *CommandHandler) handleHYW(c telebot.Context) error {
 		return c.Reply(hywLookupError)
 	}
 	if !hywTargetRecorded(record, logs, target.ID) {
-		return sendHYWReply(c, target, hywNotThisMsg)
+		return sendHYWNotice(c, target, hywNotThisMsg)
 	}
 
 	return sendHYWReply(c, target, formatHYWLookup(record, logs, target, h.now(), h.statsLoc))
 }
 
-func sendHYWReply(c telebot.Context, target *telebot.Message, text string) error {
-	return c.Send(text, &telebot.SendOptions{
+func sendHYWNotice(c telebot.Context, target *telebot.Message, text string) error {
+	title, detail, _ := strings.Cut(text, "\n")
+	var msg formattedText
+	msg.add(title, telebot.EntityBold)
+	if detail != "" {
+		msg.add("\n"+detail, "")
+	}
+	return sendHYWReply(c, target, msg)
+}
+
+func sendHYWReply(c telebot.Context, target *telebot.Message, msg formattedText) error {
+	return c.Send(msg.text, &telebot.SendOptions{
+		Entities:          msg.entities,
 		ReplyTo:           target,
 		AllowWithoutReply: true,
 	})
 }
 
 func hywSkipReason(decision string) string {
+	const heading = "📒 不记录，也不提醒\n"
 	switch decision {
 	case bot.DecisionBotIgnored:
-		return "📒 机器人发送的消息不参与检测，不会记录或触发提醒。"
+		return heading + "机器人发送的消息不参与检测。"
 	case bot.DecisionCommand:
-		return "📒 命令消息不参与检测，不会记录或触发提醒。"
+		return heading + "命令消息不参与检测。"
 	case bot.DecisionMentionOnly:
-		return "📒 仅含 @ 提及的消息不参与检测，不会记录或触发提醒。"
+		return heading + "这条消息仅含 @ 提及。"
 	case bot.DecisionShortTextSkipped:
-		return "📒 有效文本长度未达到检测下限（或仅含表情与符号），不会记录或触发提醒。"
+		return heading + "有效文本未达到检测下限，或只包含表情与符号。"
 	case bot.DecisionRepeatedCharSkipped:
-		return "📒 单字符重复消息不参与检测，不会记录或触发提醒。"
+		return heading + "单字符重复消息不参与检测。"
 	case bot.DecisionNoContent:
-		return "📒 该消息不包含可供检测的有效内容，不会记录或触发提醒。"
+		return heading + "这条消息没有可供检测的有效内容。"
 	case bot.DecisionUnsupportedType:
-		return "📒 该类型消息（如贴纸、GIF 动图、音频等）不参与检测，不会记录或触发提醒。"
+		return heading + "该类型消息（如贴纸、GIF 动图、音频等）不参与检测。"
 	case bot.DecisionCitationSkipped:
-		return "📒 该消息属于本群已记录内容的再次转发，或与所回复消息内容一致，已豁免检测，不会记录或触发提醒。"
+		return "📒 已豁免检测\n转发本群已记录的消息，或回复时重复原消息内容，都不会记录或触发提醒。"
 	default:
-		return "📒 该消息不参与检测，不会记录或触发提醒。"
+		return heading + "这条消息不参与检测。"
 	}
 }
 
@@ -118,7 +130,7 @@ func hywTargetRecorded(record *models.ForwardRecord, logs []models.ForwardLog, t
 	return false
 }
 
-func formatHYWLookup(record *models.ForwardRecord, logs []models.ForwardLog, target *telebot.Message, now time.Time, loc *time.Location) string {
+func formatHYWLookup(record *models.ForwardRecord, logs []models.ForwardLog, target *telebot.Message, now time.Time, loc *time.Location) formattedText {
 	firstAt := record.CreatedAt
 	latestAt := record.UpdatedAt
 	if len(logs) > 0 {
@@ -139,12 +151,14 @@ func formatHYWLookup(record *models.ForwardRecord, logs []models.ForwardLog, tar
 		latest = "未知"
 	}
 
-	var sb strings.Builder
-	sb.WriteString("📒 查询结果：已记录\n")
-	fmt.Fprintf(&sb, "• 累计出现：%d 次（含首次出现）\n", record.ForwardCount)
-	fmt.Fprintf(&sb, "• 时间范围：首次 %s，最近 %s\n", first, latest)
-	fmt.Fprintf(&sb, "• 提醒状态：%s", deriveHYWDecision(record, logs, target.ID))
-	return sb.String()
+	var msg formattedText
+	msg.add("📒 查询结果：已记录", telebot.EntityBold)
+	msg.add("\n"+deriveHYWDecision(record, logs, target.ID), "")
+	msg.add("\n\n累计出现：", "")
+	msg.add(fmt.Sprintf("%d 次", record.ForwardCount), telebot.EntityBold)
+	msg.add("（含首次出现）\n", "")
+	msg.add("首次 "+first+" · 最近 "+latest, telebot.EntityItalic)
+	return msg
 }
 
 // deriveHYWDecision 只使用库中确实存在的证据推导，不臆造每条消息的决策：

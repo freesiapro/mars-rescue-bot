@@ -24,7 +24,7 @@ const (
 	changelogContinuation = "（续）\n"
 )
 
-var errChangelogUsage = errors.New("参数格式错误。请提供正整数以指定查询条数，例如：/changelog 或 /changelog 3。")
+var errChangelogUsage = errors.New("请输入正整数，单次最多查看 10 条更新。\n/changelog 3")
 
 // ChangelogEntry 是一条面向群友的更新记录。
 type ChangelogEntry struct {
@@ -50,20 +50,6 @@ func parseChangelogN(args []string) (n int, capped bool, err error) {
 		return MaxChangelogN, true, nil
 	}
 	return value, false, nil
-}
-
-// utf16CodeUnits 返回 Telegram 计长度时使用的 UTF-16 码元数。
-// 常用汉字等 BMP 字符算 1，emoji 等增补平面字符算 2。
-func utf16CodeUnits(s string) int {
-	total := 0
-	for _, r := range s {
-		n := utf16.RuneLen(r)
-		if n < 0 {
-			n = 1
-		}
-		total += n
-	}
-	return total
 }
 
 // splitUTF16 按 UTF-16 码元上限切分字符串，只在完整字符边界处切开。
@@ -238,7 +224,7 @@ func (h *CommandHandler) handleChangelog(c telebot.Context) error {
 
 	n, capped, err := parseChangelogN(c.Args())
 	if err != nil {
-		return c.Reply(err.Error())
+		return replyUsage(c, err)
 	}
 
 	chunks := formatChangelogChunks(changelogEntries, n, capped)
@@ -250,10 +236,14 @@ func (h *CommandHandler) handleChangelog(c telebot.Context) error {
 		"messages", len(chunks),
 	)
 	for i, chunk := range chunks {
+		message := &telebot.InputRichMessage{
+			HTML:                changelogHTML(chunk, capped && i == 0),
+			SkipEntityDetection: true,
+		}
 		if i == 0 {
-			err = c.Reply(chunk)
+			err = c.Reply(message)
 		} else {
-			err = c.Send(chunk)
+			err = c.Send(message)
 		}
 		if err != nil {
 			return fmt.Errorf("send /changelog message %d/%d: %w", i+1, len(chunks), err)

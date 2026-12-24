@@ -532,7 +532,7 @@ func (p *hywMemberProvider) ChatMemberOf(telebot.Recipient, telebot.Recipient) (
 }
 
 func TestHYWCitationSkippedUsesSameRule(t *testing.T) {
-	const want = "📒 该消息属于本群已记录内容的再次转发，或与所回复消息内容一致，已豁免检测，不会记录或触发提醒。"
+	const want = "📒 已豁免检测\n转发本群已记录的消息，或回复时重复原消息内容，都不会记录或触发提醒。"
 
 	t.Run("forward of the recorded message", func(t *testing.T) {
 		h, r, _ := setupHYW(t)
