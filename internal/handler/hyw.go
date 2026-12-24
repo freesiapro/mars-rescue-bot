@@ -161,11 +161,7 @@ func formatHYWLookup(record *models.ForwardRecord, logs []models.ForwardLog, tar
 	return msg
 }
 
-// deriveHYWDecision 只使用库中确实存在的证据推导，不臆造每条消息的决策：
-//   - 首次出现一定是 paired_silent；
-//   - 能找到上一条流水且消息 ID 差 ≤5 时，是 adjacent_repeat_exempt；
-//   - 其余情况只有“最新一次 + 当前已无待配对”能确定为 alerted；
-//   - 冷却抑制、发送失败和后续配对会让中间消息的决策无法从流水唯一还原。
+// Only a confirmed delivery proves that an alert was sent.
 func deriveHYWDecision(record *models.ForwardRecord, logs []models.ForwardLog, targetMsgID int) string {
 	if record.FirstTargetMsgID == targetMsgID {
 		return "此条为首次出现，仅作记录，未发送提醒。"
@@ -181,6 +177,9 @@ func deriveHYWDecision(record *models.ForwardRecord, logs []models.ForwardLog, t
 	if index < 0 {
 		return "此条消息的单次流水记录已不存在，无法确认当时是否发送提醒。"
 	}
+	if logs[index].AlertedAt != nil {
+		return "此次已发送提醒。"
+	}
 	if index == 0 {
 		return "更早的流水记录已清理，无法确认此次是否发送提醒。"
 	}
@@ -190,24 +189,5 @@ func deriveHYWDecision(record *models.ForwardRecord, logs []models.ForwardLog, t
 		return "与前一次出现间隔过近（属于连续重复），仅作计数，未发送提醒。"
 	}
 
-	isLatest := false
-	if record.LastOccurrenceMsgID != nil {
-		isLatest = *record.LastOccurrenceMsgID == targetMsgID
-	} else if len(logs) > 0 {
-		isLatest = logs[len(logs)-1].TargetMsgID == targetMsgID
-	}
-	if !isLatest {
-		return "此后该内容再次出现，根据现有记录无法确认此次是否发送提醒。"
-	}
-	if hywEffectivePending(record) {
-		return "根据现有记录无法确认此次是否发送提醒（可能处于静默记录轮次、被冷却间隔抑制，或发送时出现异常）。"
-	}
-	return "此次已发送提醒。"
-}
-
-func hywEffectivePending(record *models.ForwardRecord) bool {
-	if record.PendingPair != nil {
-		return *record.PendingPair
-	}
-	return record.ForwardCount%2 == 1
+	return "无法确认此次是否发送提醒，未计入榜单。"
 }

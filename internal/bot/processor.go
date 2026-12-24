@@ -31,8 +31,7 @@ const textContentKeyPrefix = "text:v2:"
 
 // Processor 处理群内重复内容检测与回复。
 // 配对规则：同一 (群, 内容键) 的出现按顺序两两配对。第 1、3、5… 次只记录，
-// 第 2、4、6… 次与上一次组成一对并发送火星提醒；每次出现都写流水，
-// 排行榜只统计除首次之外的重复出现。
+// 第 2、4、6… 次与上一次组成一对并发送火星提醒。
 // 同一波连续刷屏（消息 ID 相差不超过 AdjacentRepeatGap）只计数，不提醒，
 // 也不消耗配对位置。
 type Processor struct {
@@ -254,7 +253,6 @@ func (p *Processor) logOccurrence(msg *telebot.Message, key, kind string, rec *d
 		}
 		return nil, nil
 	}
-	rec.set(DecisionAlerted)
 	return &duplicateEvent{record: record, kind: kind, sender: msg.Sender, seq: decision.Seq}, nil
 }
 
@@ -306,8 +304,14 @@ func (p *Processor) emitReply(msg *telebot.Message, event *duplicateEvent, setti
 		}
 		return err
 	}
+	rec.set(DecisionAlerted)
 	if msg.AlbumID != "" && p.albums != nil {
 		p.albums.Mark(msg.Chat.ID, msg.AlbumID)
+	}
+	// Delivery already succeeded. Never release the pair or retry the reply here.
+	if err := p.repo.MarkAlertSent(event.record.ID, msg.ID, p.currentTime()); err != nil {
+		slog.Error("record sent alert failed", "trace_id", traceID, "record_id", event.record.ID, "message_id", msg.ID, "error", err)
+		return err
 	}
 	return nil
 }
@@ -477,7 +481,7 @@ func FormatRankList(stats []models.UserStats, chat *telebot.Chat, chatTitle, per
 		period = "本周"
 	}
 	if len(stats) == 0 {
-		return fmt.Sprintf("📡 %s暂无火星记录，全员与地球信号同步良好。", period)
+		return fmt.Sprintf("<p>📡 %s暂无提醒记录。</p><footer>仅统计升级后成功发出的提醒。</footer>", period)
 	}
 
 	var sb strings.Builder
@@ -496,14 +500,14 @@ func FormatRankList(stats []models.UserStats, chat *telebot.Chat, chatTitle, per
 		}
 		fmt.Fprintf(&sb, `<tr><td>%s %s</td><td align="right">%s</td></tr>`, rank, name, count)
 	}
-	sb.WriteString("</table><footer>按本群重复发送次数排名，不含首次。</footer>")
+	sb.WriteString("</table><footer>按本群成功发出的提醒次数排名。</footer>")
 	return sb.String()
 }
 
-// FormatUserStats 展示某用户在本群的本周、本月、累计重复出现次数与最近一次时间。
+// FormatUserStats shows confirmed alerts in this chat.
 func FormatUserStats(weekCount, monthCount, totalCount int64, last time.Time, loc *time.Location) string {
 	if totalCount == 0 {
-		return "📡 您在本群暂无火星记录，与地球保持实时同步。"
+		return "<p>📡 您在本群暂无提醒记录。</p><footer>仅统计升级后成功发出的提醒。</footer>"
 	}
 	if loc == nil {
 		loc = time.UTC
@@ -513,6 +517,6 @@ func FormatUserStats(weekCount, monthCount, totalCount int64, last time.Time, lo
 		lastText = last.In(loc).Format("2006-01-02 15:04")
 	}
 	return fmt.Sprintf(`<h3>🛰 个人火星档案</h3>
-<p>本周重复发送 <mark>%d 次</mark><br>本月 <b>%d 次</b> · 累计 <b>%d 次</b></p>
-<footer>最近一次 · %s<br>仅统计本群重复发送，不含首次。</footer>`, weekCount, monthCount, totalCount, lastText)
+<p>本周收到提醒 <mark>%d 次</mark><br>本月 <b>%d 次</b> · 累计 <b>%d 次</b></p>
+<footer>最近一次提醒 · %s<br>仅统计本群成功发出的提醒。</footer>`, weekCount, monthCount, totalCount, lastText)
 }

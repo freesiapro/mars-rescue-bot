@@ -128,8 +128,14 @@ func seedHYWMessage(t *testing.T, r *repo.Repo, msg *telebot.Message, adjacentGa
 	if isNew {
 		return record
 	}
-	if _, err := r.DecideAndLog(record, msg.ID, msg.Sender.ID, adjacentGap, bot.AdjacentRepeatWindow, msg.Unixtime, time.Now()); err != nil {
+	decision, err := r.DecideAndLog(record, msg.ID, msg.Sender.ID, adjacentGap, bot.AdjacentRepeatWindow, msg.Unixtime, time.Now())
+	if err != nil {
 		t.Fatalf("DecideAndLog(msg %d) error = %v", msg.ID, err)
+	}
+	if decision.Alert {
+		if err := r.MarkAlertSent(record.ID, msg.ID, time.Now()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return record
 }
@@ -901,6 +907,11 @@ func TestDeriveHYWDecisionRules(t *testing.T) {
 	if got := deriveHYWDecision(record, logs, 10); got != "此条为首次出现，仅作记录，未发送提醒。" {
 		t.Errorf("first occurrence = %q, want first-seen copy", got)
 	}
+	if got := deriveHYWDecision(record, logs, 16); !strings.Contains(got, "无法确认") {
+		t.Errorf("consumed pair without a confirmed alert = %q", got)
+	}
+	sentAt := time.Now()
+	logs[1].AlertedAt = &sentAt
 	if got := deriveHYWDecision(record, logs, 16); got != "此次已发送提醒。" {
 		t.Errorf("latest successful alert = %q, want sent-alert copy", got)
 	}
@@ -908,9 +919,9 @@ func TestDeriveHYWDecisionRules(t *testing.T) {
 	record.LastOccurrenceMsgID = last(22)
 	record.ForwardCount = 3
 	record.PendingPair = &pendingTrue
-	logs = []models.ForwardLog{{TargetMsgID: 10}, {TargetMsgID: 16}, {TargetMsgID: 22}}
-	if got := deriveHYWDecision(record, logs, 16); !strings.Contains(got, "此后该内容再次出现") {
-		t.Errorf("non-latest = %q, want unknown", got)
+	logs = append(logs, models.ForwardLog{TargetMsgID: 22})
+	if got := deriveHYWDecision(record, logs, 16); got != "此次已发送提醒。" {
+		t.Errorf("earlier confirmed alert = %q, want sent-alert copy", got)
 	}
 	if got := deriveHYWDecision(record, logs, 22); !strings.Contains(got, "无法确认") {
 		t.Errorf("latest pending = %q, want unknown", got)
@@ -943,8 +954,8 @@ func TestDeriveHYWDecisionRules(t *testing.T) {
 		{TargetMsgID: 10, MessageUnix: &u1},
 		{TargetMsgID: 15, MessageUnix: &u2},
 	}
-	if got := deriveHYWDecision(nonAdjacentTimed, nonAdjacentLogs, 15); got != "此次已发送提醒。" {
-		t.Errorf("non-adjacent over time window = %q, want alerted copy", got)
+	if got := deriveHYWDecision(nonAdjacentTimed, nonAdjacentLogs, 15); !strings.Contains(got, "无法确认") {
+		t.Errorf("non-adjacent without confirmation = %q, want unknown", got)
 	}
 }
 

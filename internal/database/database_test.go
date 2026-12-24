@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -246,14 +247,26 @@ func TestInitMigratesLegacyMessageUnix(t *testing.T) {
 		t.Errorf("legacy message_unix = %d, want NULL", unix.Int64)
 	}
 
+	sentAt := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 	stamp := int64(1_700_000_000)
 	if err := DB.Create(&models.ForwardLog{
 		RecordID:    1,
 		SenderID:    43,
 		TargetMsgID: 8,
 		MessageUnix: &stamp,
+		AlertedAt:   &sentAt,
 	}).Error; err != nil {
 		t.Fatalf("insert timed log: %v", err)
+	}
+	if err := autoMigrate(); err != nil {
+		t.Fatalf("repeat migration: %v", err)
+	}
+	var logs []models.ForwardLog
+	if err := DB.Order("id").Find(&logs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(logs) != 2 || logs[0].AlertedAt != nil || logs[1].AlertedAt == nil || !logs[1].AlertedAt.Equal(sentAt) {
+		t.Fatalf("unexpected alert history after migration: %+v", logs)
 	}
 	var count int64
 	if err := DB.Model(&models.ForwardLog{}).Count(&count).Error; err != nil {

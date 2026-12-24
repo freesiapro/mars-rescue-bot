@@ -156,21 +156,21 @@ func (h *CommandHandler) handleMe(c telebot.Context) error {
 	)
 
 	now := h.now()
-	weekCount, err := h.repo.CountUserOccurrences(msg.Chat.ID, msg.Sender.ID, weekStart(now, h.statsLoc))
+	weekCount, err := h.repo.CountUserAlerts(msg.Chat.ID, msg.Sender.ID, weekStart(now, h.statsLoc))
 	if err != nil {
-		return h.commandError(c, "读取本周重复发送统计失败", err)
+		return h.commandError(c, "读取本周提醒统计失败", err)
 	}
-	monthCount, err := h.repo.CountUserOccurrences(msg.Chat.ID, msg.Sender.ID, monthStart(now, h.statsLoc))
+	monthCount, err := h.repo.CountUserAlerts(msg.Chat.ID, msg.Sender.ID, monthStart(now, h.statsLoc))
 	if err != nil {
-		return h.commandError(c, "读取本月重复发送统计失败", err)
+		return h.commandError(c, "读取本月提醒统计失败", err)
 	}
-	totalCount, err := h.repo.CountUserOccurrences(msg.Chat.ID, msg.Sender.ID, time.Time{})
+	totalCount, err := h.repo.CountUserAlerts(msg.Chat.ID, msg.Sender.ID, time.Time{})
 	if err != nil {
-		return h.commandError(c, "读取累计重复发送统计失败", err)
+		return h.commandError(c, "读取累计提醒统计失败", err)
 	}
-	last, _, err := h.repo.LastUserOccurrence(msg.Chat.ID, msg.Sender.ID)
+	last, _, err := h.repo.LastUserAlert(msg.Chat.ID, msg.Sender.ID)
 	if err != nil {
-		return h.commandError(c, "读取最近发送记录失败", err)
+		return h.commandError(c, "读取最近提醒记录失败", err)
 	}
 
 	text := bot.FormatUserStats(weekCount, monthCount, totalCount, last, h.statsLoc)

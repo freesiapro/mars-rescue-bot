@@ -868,7 +868,7 @@ func TestProcessorPairingAlertsEverySecondOccurrence(t *testing.T) {
 		if err := db.Model(&models.ForwardLog{}).Count(&logs).Error; err != nil {
 			t.Fatalf("occurrence %d count logs: %v", i+1, err)
 		}
-		// 每次出现都写日志；排行榜统计时会排除第 1 次出现的流水。
+		// Every occurrence is logged, including silent ones.
 		if logs != int64(i+1) {
 			t.Errorf("after occurrence %d logs = %d, want %d", i+1, logs, i+1)
 		}
@@ -1834,7 +1834,7 @@ func TestFormatRankListEscapesResolvedNames(t *testing.T) {
 
 func TestFormatRankListEmpty(t *testing.T) {
 	out := FormatRankList(nil, &telebot.Chat{ID: testChatID}, "群", "本周", names.New(nil))
-	if !strings.Contains(out, "📡 本周暂无火星记录，全员与地球信号同步良好。") {
+	if !strings.Contains(out, "📡 本周暂无提醒记录。") {
 		t.Errorf("FormatRankList() = %q, want empty message", out)
 	}
 }
@@ -1858,13 +1858,13 @@ func TestFormatUserStats(t *testing.T) {
 	last := time.Date(2026, 11, 4, 12, 30, 0, 0, time.UTC)
 
 	out := FormatUserStats(3, 5, 9, last, loc)
-	for _, want := range []string{"本周重复发送 <mark>3 次</mark>", "本月 <b>5 次</b>", "累计 <b>9 次</b>", "<footer>最近一次 · 2026-11-04 20:30<br>"} {
+	for _, want := range []string{"本周收到提醒 <mark>3 次</mark>", "本月 <b>5 次</b>", "累计 <b>9 次</b>", "<footer>最近一次提醒 · 2026-11-04 20:30<br>"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("FormatUserStats() = %q, want containing %q", out, want)
 		}
 	}
 
-	if out := FormatUserStats(0, 0, 0, time.Time{}, loc); !strings.Contains(out, "暂无火星记录") {
+	if out := FormatUserStats(0, 0, 0, time.Time{}, loc); !strings.Contains(out, "暂无提醒记录") {
 		t.Errorf("FormatUserStats(empty) = %q, want empty message", out)
 	}
 }
@@ -1893,7 +1893,7 @@ func TestProcessorShortCommentWithLinkDedupesAsLink(t *testing.T) {
 }
 
 func TestProcessorAlbumSuppressesDuplicateAlertsInSameGroup(t *testing.T) {
-	p, _, _ := setupProcessor(t)
+	p, r, _ := setupProcessor(t)
 	buf := captureDecisionLog(t, p)
 	rec := &replyRecorder{}
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
@@ -1938,6 +1938,11 @@ func TestProcessorAlbumSuppressesDuplicateAlertsInSameGroup(t *testing.T) {
 		t.Errorf("fourth decision = %q, want %q", lines[3].Decision, DecisionAlbumAlertSuppressed)
 	}
 
+	stats, err := r.GetTopRescuers(testChatID, time.Time{}, 10)
+	if err != nil || len(stats) != 1 || stats[0].UserID != 2 || stats[0].RescueCount != 1 {
+		t.Fatalf("album ranking = %+v, %v, want one confirmed alert", stats, err)
+	}
+
 	// 超过 TTL 后同一 AlbumID 不再被抑制（独立相册照常提醒）。
 	now = now.Add(defaultAlbumTTL + time.Second)
 	for i, uid := range []string{"album-p3", "album-p3"} {
@@ -1966,7 +1971,7 @@ func TestRankLayout(t *testing.T) {
 		`<tr><td>🥈 用户 2</td><td align="right">8 次</td></tr>` +
 		`<tr><td>🥉 用户 3</td><td align="right">5 次</td></tr>` +
 		`<tr><td>4. 用户 4</td><td align="right">2 次</td></tr>` +
-		`</table><footer>按本群重复发送次数排名，不含首次。</footer>`
+		`</table><footer>按本群成功发出的提醒次数排名。</footer>`
 	if got != want {
 		t.Fatalf("rank layout:\n%s\nwant:\n%s", got, want)
 	}

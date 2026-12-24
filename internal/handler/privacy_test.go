@@ -18,7 +18,7 @@ func TestFormatPrivacy(t *testing.T) {
 		"用户 &lt;ID&gt;",
 		"90 天",
 		"DATA_RETENTION_DAYS",
-		"仅统计保留期内的重复发送次数",
+		"仅统计保留期内成功发出的提醒次数",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("formatPrivacy() = %q, want containing %q", out, want)

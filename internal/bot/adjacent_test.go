@@ -102,7 +102,7 @@ func TestAdjacentRepeatLegacyNullLastMessageIDIsNotExempt(t *testing.T) {
 	}
 }
 
-func TestAdjacentRepeatChainCountsForLeaderboardWithoutAlerts(t *testing.T) {
+func TestAdjacentRepeatChainStaysOffLeaderboard(t *testing.T) {
 	p, r, db := setupProcessor(t)
 	p.adjacentRepeatGap = AdjacentRepeatGap
 	rec := &replyRecorder{}
@@ -132,9 +132,8 @@ func TestAdjacentRepeatChainCountsForLeaderboardWithoutAlerts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTopRescuers() error = %v", err)
 	}
-	// 10 次出现里第 1 次是首次记录，排行榜只计后续 9 次重复出现。
-	if len(stats) != 1 || stats[0].UserID != 1 || stats[0].RescueCount != 9 {
-		t.Errorf("leaderboard = %#v, want user 1 with 9 repeat occurrences", stats)
+	if len(stats) != 0 {
+		t.Errorf("leaderboard = %#v, want no alerts", stats)
 	}
 }
 

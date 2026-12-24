@@ -185,7 +185,7 @@ func TestChatIgnoredUsers(t *testing.T) {
 	}
 }
 
-func TestGetTopRescuersCountsRepeatOccurrences(t *testing.T) {
+func TestGetTopRescuersCountsConfirmedAlerts(t *testing.T) {
 	r := setupRepo(t)
 	const chatID = int64(-100)
 	now := time.Now()
@@ -241,6 +241,23 @@ func TestGetTopRescuersCountsRepeatOccurrences(t *testing.T) {
 	mustCreateLog(otherChatRec.ID, 1, 50, now.Add(-time.Hour))
 	mustCreateLog(otherChatRec.ID, 1, 51, now.Add(-time.Hour))
 
+	// Messages 12 and 20 have no delivery confirmation.
+	for _, alert := range []struct {
+		recordID  uint64
+		messageID int
+		at        time.Time
+	}{
+		{rec1.ID, 11, now},
+		{rec2.ID, 21, now},
+		{rec2.ID, 22, now},
+		{oldRec.ID, 41, now.Add(-10 * 24 * time.Hour)},
+		{otherChatRec.ID, 51, now},
+	} {
+		if err := r.MarkAlertSent(alert.recordID, alert.messageID, alert.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	stats, err := r.GetTopRescuers(chatID, since, 10)
 	if err != nil {
 		t.Fatalf("GetTopRescuers() error = %v", err)
@@ -248,11 +265,11 @@ func TestGetTopRescuersCountsRepeatOccurrences(t *testing.T) {
 	if len(stats) != 2 {
 		t.Fatalf("stats = %+v, want 2 users", stats)
 	}
-	if stats[0].UserID != 1 || stats[0].RescueCount != 3 {
-		t.Errorf("first = %+v, want user 1 with 3 repeat occurrences", stats[0])
+	if stats[0].UserID != 1 || stats[0].RescueCount != 2 {
+		t.Errorf("first = %+v, want user 1 with 2 alerts", stats[0])
 	}
 	if stats[1].UserID != 2 || stats[1].RescueCount != 1 {
-		t.Errorf("second = %+v, want user 2 with 1 repeat occurrence", stats[1])
+		t.Errorf("second = %+v, want user 2 with 1 alert", stats[1])
 	}
 	for _, s := range stats {
 		if s.Username != "" || s.FirstName != "" {
@@ -264,12 +281,12 @@ func TestGetTopRescuersCountsRepeatOccurrences(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTopRescuers(all) error = %v", err)
 	}
-	if len(allStats) != 2 || allStats[0].UserID != 1 || allStats[0].RescueCount != 4 {
-		t.Errorf("all-time stats = %+v, want user 1 with 4 repeat occurrences", allStats)
+	if len(allStats) != 2 || allStats[0].UserID != 1 || allStats[0].RescueCount != 3 {
+		t.Errorf("all-time stats = %+v, want user 1 with 3 alerts", allStats)
 	}
 }
 
-func TestCountUserOccurrencesAndLastOccurrence(t *testing.T) {
+func TestCountUserAlertsAndLastAlert(t *testing.T) {
 	r := setupRepo(t)
 	const chatID = int64(-100)
 	now := time.Now()
@@ -298,57 +315,72 @@ func TestCountUserOccurrencesAndLastOccurrence(t *testing.T) {
 		}
 	}
 
-	weekCount, err := r.CountUserOccurrences(chatID, 7, now.Add(-24*time.Hour))
+	for _, alert := range []struct {
+		recordID  uint64
+		messageID int
+		at        time.Time
+	}{
+		{rec.ID, 2, now.Add(-2 * time.Hour)},
+		{rec.ID, 3, now.Add(-30 * time.Minute)},
+		{rec.ID, 4, now.Add(-2 * time.Minute)},
+		{otherChatRec.ID, 5, now},
+	} {
+		if err := r.MarkAlertSent(alert.recordID, alert.messageID, alert.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	weekCount, err := r.CountUserAlerts(chatID, 7, now.Add(-24*time.Hour))
 	if err != nil {
-		t.Fatalf("CountUserOccurrences(week) error = %v", err)
+		t.Fatalf("CountUserAlerts(week) error = %v", err)
 	}
 	if weekCount != 2 {
 		t.Errorf("week count = %d, want 2", weekCount)
 	}
 
-	monthCount, err := r.CountUserOccurrences(chatID, 7, now.Add(-30*24*time.Hour))
+	monthCount, err := r.CountUserAlerts(chatID, 7, now.Add(-30*24*time.Hour))
 	if err != nil {
-		t.Fatalf("CountUserOccurrences(month) error = %v", err)
+		t.Fatalf("CountUserAlerts(month) error = %v", err)
 	}
 	if monthCount != 2 {
 		t.Errorf("month count = %d, want 2 (first occurrence excluded)", monthCount)
 	}
 
-	totalCount, err := r.CountUserOccurrences(chatID, 7, time.Time{})
+	totalCount, err := r.CountUserAlerts(chatID, 7, time.Time{})
 	if err != nil {
-		t.Fatalf("CountUserOccurrences(all) error = %v", err)
+		t.Fatalf("CountUserAlerts(all) error = %v", err)
 	}
 	if totalCount != 2 {
 		t.Errorf("total count = %d, want 2 (first occurrence excluded)", totalCount)
 	}
 
-	last, has, err := r.LastUserOccurrence(chatID, 7)
+	last, has, err := r.LastUserAlert(chatID, 7)
 	if err != nil {
-		t.Fatalf("LastUserOccurrence() error = %v", err)
+		t.Fatalf("LastUserAlert() error = %v", err)
 	}
 	if !has {
-		t.Fatal("LastUserOccurrence() has = false, want true")
+		t.Fatal("LastUserAlert() has = false, want true")
 	}
 	if diff := now.Sub(last); diff < 29*time.Minute || diff > 31*time.Minute {
 		t.Errorf("last = %v, want about 30 minutes ago", last)
 	}
 
-	noneCount, err := r.CountUserOccurrences(chatID, 9, time.Time{})
+	noneCount, err := r.CountUserAlerts(chatID, 9, time.Time{})
 	if err != nil {
-		t.Fatalf("CountUserOccurrences(none) error = %v", err)
+		t.Fatalf("CountUserAlerts(none) error = %v", err)
 	}
 	if noneCount != 0 {
 		t.Errorf("unknown user count = %d, want 0", noneCount)
 	}
-	_, has, err = r.LastUserOccurrence(chatID, 9)
+	_, has, err = r.LastUserAlert(chatID, 9)
 	if err != nil {
-		t.Fatalf("LastUserOccurrence(none) error = %v", err)
+		t.Fatalf("LastUserAlert(none) error = %v", err)
 	}
 	if has {
-		t.Error("LastUserOccurrence(none) has = true, want false")
+		t.Error("LastUserAlert(none) has = true, want false")
 	}
 
-	// 只有首次出现（非重复）的用户，LastUserOccurrence 应返回 has=false。
+	// 只有首次出现（非重复）的用户，LastUserAlert 应返回 has=false。
 	onlyFirstRec := &models.ForwardRecord{ChatID: chatID, ContentKey: "only-first", FirstTargetMsgID: 100}
 	if err := r.db.Create(onlyFirstRec).Error; err != nil {
 		t.Fatalf("create only-first record: %v", err)
@@ -361,13 +393,13 @@ func TestCountUserOccurrencesAndLastOccurrence(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatalf("create only-first log: %v", err)
 	}
-	if _, hasFirstOnly, err := r.LastUserOccurrence(chatID, 10); err != nil {
-		t.Fatalf("LastUserOccurrence(first only) error = %v", err)
+	if _, hasFirstOnly, err := r.LastUserAlert(chatID, 10); err != nil {
+		t.Fatalf("LastUserAlert(first only) error = %v", err)
 	} else if hasFirstOnly {
-		t.Error("LastUserOccurrence(first only) has = true, want false")
+		t.Error("LastUserAlert(first only) has = true, want false")
 	}
 
-	// user 7 随后发了一条新的首次出现消息，不应覆盖其“最近一次重复发送”时间（30 分钟前）。
+	// Later occurrences without a confirmation must not replace the last alert.
 	newOrigRec := &models.ForwardRecord{ChatID: chatID, ContentKey: "new-orig", FirstTargetMsgID: 200}
 	if err := r.db.Create(newOrigRec).Error; err != nil {
 		t.Fatalf("create new-orig record: %v", err)
@@ -380,9 +412,9 @@ func TestCountUserOccurrencesAndLastOccurrence(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatalf("create new-orig log: %v", err)
 	}
-	lastAfterOrig, hasAfterOrig, err := r.LastUserOccurrence(chatID, 7)
+	lastAfterOrig, hasAfterOrig, err := r.LastUserAlert(chatID, 7)
 	if err != nil || !hasAfterOrig {
-		t.Fatalf("LastUserOccurrence(after new orig) = (%v, %v), want true", hasAfterOrig, err)
+		t.Fatalf("LastUserAlert(after new orig) = (%v, %v), want true", hasAfterOrig, err)
 	}
 	if diff := now.Sub(lastAfterOrig); diff < 29*time.Minute || diff > 31*time.Minute {
 		t.Errorf("lastAfterOrig = %v, want still about 30 minutes ago", lastAfterOrig)
@@ -415,9 +447,23 @@ func TestRankTimeWindowUsesAbsoluteTime(t *testing.T) {
 		}
 	}
 
-	count, err := r.CountUserOccurrences(chatID, userID, since)
+	// The alert for the earlier arrival crosses the boundary. Replays cannot move it.
+	if err := r.MarkAlertSent(rec.ID, 3, since); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.MarkAlertSent(rec.ID, 3, since.Add(24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	last, has, err := r.LastUserAlert(chatID, userID)
+	if err != nil || !has || !last.Equal(since) {
+		t.Fatalf("last = %v, %v, %v, want the first confirmation at %v", last, has, err, since)
+	}
+	if err := r.MarkAlertSent(rec.ID, 999, since); err == nil {
+		t.Fatal("missing occurrence accepted")
+	}
+	count, err := r.CountUserAlerts(chatID, userID, since)
 	if err != nil {
-		t.Fatalf("CountUserOccurrences() error = %v", err)
+		t.Fatalf("CountUserAlerts() error = %v", err)
 	}
 	if count != 1 {
 		t.Errorf("window count = %d, want 1", count)
@@ -428,6 +474,6 @@ func TestRankTimeWindowUsesAbsoluteTime(t *testing.T) {
 		t.Fatalf("GetTopRescuers() error = %v", err)
 	}
 	if len(stats) != 1 || stats[0].UserID != userID || stats[0].RescueCount != 1 {
-		t.Errorf("leaderboard = %+v, want user 7 with 1 repeat occurrence", stats)
+		t.Errorf("leaderboard = %+v, want user 7 with 1 alert", stats)
 	}
 }
